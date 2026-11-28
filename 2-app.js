@@ -1,0 +1,304 @@
+'use strict';
+// ---------- state ----------
+const KEY = 'eng.v1', GK = 'eng.gkey', AK = 'eng.akey', AR = 'eng.aregion';
+const $ = s => document.querySelector(s);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const today = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+const uid = () => Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4);
+const defaults = () => ({ words: [], sents: [], days: {}, weak: {}, tab: 'today' });
+let S; try { S = Object.assign(defaults(), JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { S = defaults(); }
+const save = () => localStorage.setItem(KEY, JSON.stringify(S));
+const gkey = () => localStorage.getItem(GK) || '';
+const akey = () => localStorage.getItem(AK) || '';
+const aregion = () => localStorage.getItem(AR) || '';
+const L = s => `<bdi dir="ltr" class="en">${esc(s)}</bdi>`;
+let ui = { busy: '', msg: '', story: null, cur: null, review: null, filter: '', open: null, last: null };
+
+// ---------- Gemini text ----------
+const MODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'];
+async function gemini(prompt, system) {
+  const key = gkey(); if (!key) throw new Error('NOKEY');
+  const body = { contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { responseMimeType: 'application/json', temperature: 0.7 } };
+  if (system) body.systemInstruction = { parts: [{ text: system }] };
+  let lastErr;
+  for (const m of MODELS) {
+    let r;
+    try { r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + m + ':generateContent', { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body) }); } catch (e) { throw new Error('NET'); }
+    if (r.status === 404) { lastErr = new Error('MODEL'); continue; }
+    if (r.status === 400 || r.status === 403) { const j = await r.json().catch(() => ({})); throw new Error(/API key|API_KEY|permission/i.test(JSON.stringify(j)) ? 'BADKEY' : 'BAD:' + ((j.error && j.error.message) || r.status)); }
+    if (r.status === 429) throw new Error('QUOTA');
+    if (!r.ok) throw new Error('HTTP' + r.status);
+    const j = await r.json();
+    const txt = ((j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || []).filter(p => !p.thought && p.text).map(p => p.text).join('');
+    const clean = txt.trim().replace(/^```(?:json)?/i, '').replace(/```$/, '').trim();
+    try { return JSON.parse(clean); } catch (e) { throw new Error('EMPTY'); }
+  }
+  throw lastErr || new Error('MODEL');
+}
+function aiErr(e) {
+  const m = String(e.message || e);
+  const t = { NOKEY: 'حط مفتاح Gemini الأول من تبويب الإعدادات.', BADKEY: 'المفتاح مش مقبول. انسخه كامل من Google AI Studio.', QUOTA: 'خلصت الحصة المجانية دلوقتي. استنى شوية وجرب تاني.', NET: 'مفيش نت أو الخدمة مش مفتوحة من شبكتك.', MODEL: 'الموديل مش متاح بالمفتاح ده حاليا.', EMPTY: 'الرد جه غير مفهوم. جرب تاني.', NOAZ: 'حط مفتاح Azure والمنطقة الأول من الإعدادات.', BADAZ: 'مفتاح Azure أو المنطقة غلط.', NOMIC: 'المتصفح مش واخد إذن الميكروفون. اسمح له من إعدادات الموقع.', NOSPEECH: 'مسمعتش صوت واضح. قرّب من الميكروفون وجرب تاني.' }[m];
+  return t || 'حصلت مشكلة: ' + m.slice(0, 120);
+}
+const SYS = 'You are an English coach for an Egyptian Arabic speaker who works in customer service with American callers. Use natural American English. Explanations in simple Egyptian Arabic. Reply ONLY with JSON.';
+const WORD_SHAPE = '{"w":"word or phrase","pos":"part of speech","ar":"short Egyptian Arabic meaning","ex":["2 natural American example sentences"],"work":"one sentence in Egyptian Arabic: can I use it at work with customers, and in what situation","reg":"formal|neutral|casual|slang","colloc":["2-4 common word combinations"],"ask":"one example of how to ask or say it in a real situation"}';
+
+// ---------- Gemini TTS ----------
+const TTS = ['gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts'];
+const audioCache = new Map(); let player = null;
+function pcmToWav(pcm, rate) {
+  const b = new ArrayBuffer(44 + pcm.byteLength), v = new DataView(b), w = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+  w(0, 'RIFF'); v.setUint32(4, 36 + pcm.byteLength, true); w(8, 'WAVE'); w(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, pcm.byteLength, true);
+  new Uint8Array(b, 44).set(new Uint8Array(pcm)); return b;
+}
+async function geminiTTS(text) {
+  const key = gkey(); if (!key) throw new Error('NOKEY');
+  let lastErr;
+  for (const m of TTS) {
+    const body = { contents: [{ parts: [{ text }] }], generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Kore' } } } } };
+    let r; try { r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + m + ':generateContent', { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body) }); } catch (e) { throw new Error('NET'); }
+    if (r.status === 404) { lastErr = new Error('MODEL'); continue; }
+    if (r.status === 429) throw new Error('QUOTA');
+    if (r.status === 400 || r.status === 403) { const j = await r.json().catch(() => ({})); if (/API key|API_KEY|permission/i.test(JSON.stringify(j))) throw new Error('BADKEY'); lastErr = new Error('MODEL'); continue; }
+    if (!r.ok) { lastErr = new Error('HTTP' + r.status); continue; }
+    const j = await r.json();
+    const part = ((j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || []).find(p => p.inlineData);
+    if (!part) { lastErr = new Error('EMPTY'); continue; }
+    const bin = atob(part.inlineData.data), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+    if (String.fromCharCode(...u.slice(0, 4)) === 'RIFF') return URL.createObjectURL(new Blob([u], { type: 'audio/wav' }));
+    const rm = /rate=(\d+)/.exec(part.inlineData.mimeType || ''); const rate = rm ? +rm[1] : 24000;
+    return URL.createObjectURL(new Blob([pcmToWav(u.buffer, rate)], { type: 'audio/wav' }));
+  }
+  throw lastErr || new Error('MODEL');
+}
+function browserSpeak(text) {
+  if (!('speechSynthesis' in window)) return false;
+  speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); u.lang = 'en-US'; u.rate = 0.9;
+  const v = speechSynthesis.getVoices().find(x => x.lang === 'en-US'); if (v) u.voice = v; speechSynthesis.speak(u); return true;
+}
+async function speak(text, noteId) {
+  const note = noteId ? $('#' + noteId) : null; const say = t => { if (note) note.textContent = t; };
+  if (player) { try { player.pause(); } catch (e) { } }
+  if (!gkey()) { if (!browserSpeak(text)) say('مفيش صوت متاح.'); else say('صوت المتصفح (حط مفتاح Gemini لصوت أحسن).'); return; }
+  say('بجهز الصوت...');
+  try {
+    let url = audioCache.get(text); if (!url) { url = await geminiTTS(text); audioCache.set(text, url); }
+    player = new Audio(url); await player.play(); say('');
+  } catch (e) { if (browserSpeak(text)) say('صوت Gemini مش شغال (' + aiErr(e) + ') فشغلت صوت المتصفح.'); else say(aiErr(e)); }
+}
+
+// ---------- recording + Azure pronunciation assessment ----------
+let rec = null;
+async function startRec() {
+  let stream; try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch (e) { throw new Error('NOMIC'); }
+  const mr = new MediaRecorder(stream), chunks = [];
+  mr.ondataavailable = e => chunks.push(e.data);
+  rec = { mr, chunks, stream, started: Date.now() };
+  mr.start();
+}
+function stopRec() {
+  return new Promise(res => {
+    const r = rec; rec = null;
+    r.mr.onstop = () => { r.stream.getTracks().forEach(t => t.stop()); res(new Blob(r.chunks, { type: r.mr.mimeType })); };
+    r.mr.stop();
+  });
+}
+async function toWav16(blob) {
+  const ctx = new (window.AudioContext || window.webkitAudioContext)();
+  const buf = await ctx.decodeAudioData(await blob.arrayBuffer()); ctx.close();
+  const off = new OfflineAudioContext(1, Math.ceil(buf.duration * 16000), 16000), src = off.createBufferSource();
+  src.buffer = buf; src.connect(off.destination); src.start();
+  const out = await off.startRendering(), f = out.getChannelData(0), pcm = new Int16Array(f.length);
+  let peak = 0; for (let i = 0; i < f.length; i++) { const s = Math.max(-1, Math.min(1, f[i])); pcm[i] = s < 0 ? s * 0x8000 : s * 0x7fff; peak = Math.max(peak, Math.abs(s)); }
+  return { wav: pcmToWav(pcm.buffer, 16000), sec: buf.duration, peak };
+}
+async function assess(blob, ref) {
+  if (!akey() || !aregion()) throw new Error('NOAZ');
+  const { wav, sec, peak } = await toWav16(blob);
+  if (peak < 0.02) throw new Error('NOSPEECH');
+  if (sec > 29) throw new Error('BAD:التسجيل أطول من 30 ثانية. سجل جملة أقصر.');
+  const cfg = btoa(JSON.stringify({ ReferenceText: ref, GradingSystem: 'HundredMark', Granularity: 'Phoneme', Dimension: 'Comprehensive', EnableMiscue: 'True' }));
+  let r; try { r = await fetch('https://' + aregion().trim() + '.stt.speech.microsoft.com/speech/recognition/conversation/cognitiveservices/v1?language=en-US&format=detailed', { method: 'POST', headers: { 'Ocp-Apim-Subscription-Key': akey().trim(), 'Content-Type': 'audio/wav; codecs=audio/pcm; samplerate=16000', 'Pronunciation-Assessment': cfg, Accept: 'application/json' }, body: wav }); } catch (e) { throw new Error('NET'); }
+  if (r.status === 401 || r.status === 403 || r.status === 404) throw new Error('BADAZ');
+  if (r.status === 429) throw new Error('QUOTA');
+  if (!r.ok) throw new Error('HTTP' + r.status);
+  const j = await r.json();
+  const nb = j.NBest && j.NBest[0]; if (!nb || j.RecognitionStatus !== 'Success') throw new Error('NOSPEECH');
+  return nb;
+}
+function scoreCls(n) { return n >= 80 ? 'good' : n >= 60 ? 'mid' : 'bad'; }
+function renderAssess(nb) {
+  const pa = nb.PronunciationAssessment || nb;
+  const A = Math.round(pa.AccuracyScore), F = Math.round(pa.FluencyScore), C = Math.round(pa.CompletenessScore), P = Math.round(pa.PronScore);
+  const words = (nb.Words || []).map(w => { const a = w.PronunciationAssessment || {}; const sc = Math.round(a.AccuracyScore || 0); const bad = (w.Phonemes || []).filter(p => p.PronunciationAssessment && p.PronunciationAssessment.AccuracyScore < 60).map(p => p.Phoneme); const err = a.ErrorType && a.ErrorType !== 'None' ? a.ErrorType : ''; return { w: w.Word, sc, bad, err }; });
+  words.forEach(w => w.bad.forEach(p => { const x = S.weak[p] || { n: 0 }; x.n++; S.weak[p] = x; }));
+  save();
+  const worst = words.filter(w => w.sc < 70 || w.err).sort((a, b) => a.sc - b.sc).slice(0, 4);
+  return `<div class="assess"><div class="scores"><div class="sc ${scoreCls(P)}"><b>${P}</b><small>الإجمالي</small></div><div class="sc ${scoreCls(A)}"><b>${A}</b><small>النطق</small></div><div class="sc ${scoreCls(F)}"><b>${F}</b><small>الطلاقة</small></div><div class="sc ${scoreCls(C)}"><b>${C}</b><small>الاكتمال</small></div></div>
+  <div class="wl" dir="ltr">${words.map(w => `<span class="w ${w.err === 'Omission' ? 'bad' : scoreCls(w.sc)}">${esc(w.w)}</span>`).join(' ')}</div>
+  ${worst.length ? '<div class="note"><b>ركز على:</b><br>' + worst.map(w => `${L(w.w)} (${w.err === 'Omission' ? 'مسمعتهاش' : w.sc + '%'})${w.bad.length ? ' صوت: ' + L(w.bad.join(' ، ')) : ''}`).join('<br>') + '</div>' : '<div class="note">نطقك واضح على الجملة دي.</div>'}
+  <div class="mut">التقييم من Azure على النطق الأمريكي. الأخضر 80+، الأصفر 60 لـ79، الأحمر أقل.</div></div>`;
+}
+function recBlock(id, ref) {
+  return `<div class="recbox" data-ref="${esc(ref)}"><div class="row2"><button class="btn sec small" data-act="say" data-t="${esc(ref)}">🔊 اسمع</button><button class="btn small recbtn" data-act="rec" data-t="${esc(ref)}">🎙 سجل</button></div><div class="mut say"></div><div class="res"></div></div>`;
+}
+async function onRec(btn) {
+  const box = btn.closest('.recbox'), ref = btn.dataset.t, say = box.querySelector('.say'), res = box.querySelector('.res');
+  if (!rec) {
+    try { await startRec(); } catch (e) { say.textContent = aiErr(e); return; }
+    btn.textContent = '⏹ وقف'; btn.classList.add('live'); say.textContent = 'بسجل... اقرا الجملة وبعدين دوس وقف.'; return;
+  }
+  btn.disabled = true; btn.textContent = '...'; say.textContent = 'بحلل نطقك...';
+  try { const blob = await stopRec(); const nb = await assess(blob, ref); res.innerHTML = renderAssess(nb); say.textContent = ''; } catch (e) { say.textContent = aiErr(e); }
+  btn.disabled = false; btn.classList.remove('live'); btn.textContent = '🎙 سجل تاني';
+}
+
+// ---------- data helpers ----------
+const SRS = [0, 1, 3, 7, 14, 30];
+const addDays = n => { const d = new Date(); d.setDate(d.getDate() + n); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+function addWord(o) {
+  const k = String(o.w || '').trim(); if (!k) return null;
+  const ex = S.words.find(x => x.w.toLowerCase() === k.toLowerCase()); if (ex) return ex;
+  const w = Object.assign({ id: uid(), w: k, added: today(), box: 0, due: today(), ex: [], colloc: [] }, o, { w: k });
+  S.words.push(w); const d = S.days[today()] || (S.days[today()] = { words: [], sents: [] }); d.words.push(w.id); return w;
+}
+function addSent(t, ar) { t = String(t || '').trim(); if (!t || S.sents.find(x => x.t === t)) return; const s = { id: uid(), t, ar: ar || '', added: today() }; S.sents.push(s); (S.days[today()] || (S.days[today()] = { words: [], sents: [] })).sents.push(s.id); }
+const todayWords = () => ((S.days[today()] || {}).words || []).map(id => S.words.find(w => w.id === id)).filter(Boolean);
+const todaySents = () => ((S.days[today()] || {}).sents || []).map(id => S.sents.find(w => w.id === id)).filter(Boolean);
+const due = () => S.words.filter(w => w.due <= today());
+const streak = () => { let n = 0; for (let i = 0; ; i++) { const d = S.days[addDays(-i)]; if (d && (d.words.length || d.sents.length)) n++; else if (i === 0) continue; else break; } return n; };
+
+// ---------- views ----------
+const TABS = [['today', 'اليوم'], ['lib', 'المكتبة'], ['rev', 'مراجعة'], ['story', 'قصة'], ['me', 'الإعدادات']];
+function nav() { $('#tabs').innerHTML = TABS.map(([k, n]) => `<button data-tab="${k}" class="${S.tab === k ? 'on' : ''}">${n}</button>`).join(''); }
+function wordCard(w, full) {
+  return `<div class="wcard"><div class="wh"><div>${L(w.w)} <span class="mut">${esc(w.pos || '')}</span></div><div class="ar">${esc(w.ar || (w.enriched === false ? 'لسه من غير شرح' : ''))}</div></div>
+  ${full ? `<div class="wb">${(w.ex || []).map(e => `<div class="ex">${L(e)}</div>`).join('')}${w.ask ? `<div class="mut">إزاي تقولها:</div><div class="ex">${L(w.ask)}</div>` : ''}${w.work ? `<div class="note">💼 ${esc(w.work)}${w.reg ? ' (' + esc({ formal: 'رسمي', neutral: 'عادي', casual: 'غير رسمي', slang: 'عامية' }[w.reg] || w.reg) + ')' : ''}</div>` : ''}${(w.colloc || []).length ? `<div class="mut">بتيجي مع:</div><div class="chipsx">${w.colloc.map(c => `<span>${L(c)}</span>`).join('')}</div>` : ''}${recBlock('', w.w)}<button class="btn del small" data-act="delw" data-id="${w.id}">امسح</button></div>` : ''}</div>`;
+}
+function vToday() {
+  const tw = todayWords(), ts = todaySents(), dn = due().length;
+  return `<div class="card"><h2>النهاردة</h2><div class="stats"><div><b>${S.words.length}</b><small>كلمة</small></div><div><b>${dn}</b><small>للمراجعة</small></div><div><b>${streak()}</b><small>يوم ورا بعض</small></div></div></div>
+  <div class="card"><h2>كلمات وجمل اليوم</h2><div class="mut">هيجيبلك 5 كلمات جديدة و5 جمل بتستخدمها في الشغل والحياة، ومش هيكرر اللي في مكتبتك.</div><button class="btn" data-act="gen" ${ui.busy ? 'disabled' : ''}>${ui.busy === 'gen' ? 'بجهز...' : 'هات كلمات وجمل النهاردة'}</button><div class="note" id="genMsg" ${ui.msg ? '' : 'hidden'}>${esc(ui.msg)}</div></div>
+  ${tw.length ? `<div class="card"><h2>كلمات اليوم (${tw.length})</h2>${tw.map(w => `<div class="it" data-act="open" data-id="${w.id}">${ui.open === w.id ? wordCard(w, true) : wordCard(w, false)}</div>`).join('')}</div>` : ''}
+  ${ts.length ? `<div class="card"><h2>جمل اليوم (${ts.length})</h2>${ts.map(s => `<div class="sent"><div class="ex">${L(s.t)}</div><div class="ar">${esc(s.ar)}</div>${recBlock('', s.t)}</div>`).join('')}</div>` : ''}
+  <div class="card"><h2>ضيف كلمة</h2><form id="addForm"><input name="w" placeholder="كلمة أو جملة بالإنجليزي" dir="ltr" autocomplete="off"><button class="btn sec">ضيف وهات الشرح</button></form><div class="mut" id="addMsg"></div></div>`;
+}
+function vLib() {
+  const q = ui.filter.toLowerCase(), list = S.words.filter(w => !q || (w.w + ' ' + (w.ar || '')).toLowerCase().includes(q)).slice().reverse();
+  const raw = S.words.filter(w => !w.ar).length;
+  return `<div class="card"><h2>المكتبة (${S.words.length} كلمة، ${S.sents.length} جملة)</h2><input id="q" placeholder="دور في كلماتك" value="${esc(ui.filter)}">${raw ? `<div class="note">${raw} كلمة من غير شرح. <button class="btn small" data-act="enrich">اشرحهم</button><div id="enMsg" class="mut"></div></div>` : ''}</div>
+  <div class="card"><h2>الكلمات</h2>${list.length ? list.map(w => `<div class="it" data-act="open" data-id="${w.id}">${ui.open === w.id ? wordCard(w, true) : wordCard(w, false)}</div>`).join('') : '<div class="mut">فاضية. ضيف من تبويب اليوم أو استورد كلماتك القديمة من الإعدادات.</div>'}</div>
+  ${S.sents.length ? `<div class="card"><h2>الجمل</h2>${S.sents.slice().reverse().slice(0, 60).map(s => `<div class="sent"><div class="ex">${L(s.t)}</div><div class="ar">${esc(s.ar)}</div></div>`).join('')}</div>` : ''}`;
+}
+function vRev() {
+  const d = due();
+  if (!d.length) return `<div class="card"><h2>المراجعة</h2><div class="mut">مفيش كلمات مستحقة دلوقتي. ${S.words.length ? 'كلماتك راجعة في ميعادها.' : 'ضيف كلمات الأول.'}</div></div>`;
+  const w = d[0];
+  return `<div class="card"><h2>مراجعة (${d.length} باقي)</h2><div class="rv"><div class="big">${L(w.w)}</div><button class="btn sec small" data-act="say" data-t="${esc(w.w)}">🔊</button><div class="mut say"></div>${ui.review === w.id ? `<div class="ar">${esc(w.ar || '')}</div>${(w.ex || []).map(e => `<div class="ex">${L(e)}</div>`).join('')}${w.work ? `<div class="note">💼 ${esc(w.work)}</div>` : ''}<div class="row2"><button class="btn del" data-act="rate" data-id="${w.id}" data-v="0">نسيتها</button><button class="btn" data-act="rate" data-id="${w.id}" data-v="1">فاكرها</button></div>` : `<div class="mut">فكر في معناها وإزاي تستخدمها، وبعدين:</div><button class="btn sec" data-act="show" data-id="${w.id}">اظهر الإجابة</button>`}</div></div>`;
+}
+function vStory() {
+  const tw = todayWords().length;
+  const st = ui.story;
+  return `<div class="card"><h2>قصة من كلماتك</h2><div class="seg" id="srcSeg">${[['today', 'كلمات النهاردة', tw], ['recent', 'آخر 15 كلمة', Math.min(15, S.words.length)], ['all', 'المكتبة كلها', S.words.length]].map(([k, n, c]) => `<button data-src="${k}" class="${(ui.src || 'today') === k ? 'on' : ''}">${n}<small>${c}</small></button>`).join('')}</div>
+  <button class="btn" data-act="story" ${ui.busy ? 'disabled' : ''}>${ui.busy === 'story' ? 'بكتب القصة...' : 'اكتب قصة'}</button><div class="note" id="stMsg" ${ui.msg && ui.msgFor === 'story' ? '' : 'hidden'}>${esc(ui.msgFor === 'story' ? ui.msg : '')}</div></div>
+  ${st ? `<div class="card"><h2>${L(st.title || 'Story')}</h2><div class="mut">دوس على أي جملة تسمعها وتسجل نفسك. الكلمات الغامقة من مكتبتك.</div>${st.s.map((x, i) => `<div class="sent"><div class="ex st">${hl(x.t, st.used)}</div><div class="ar">${esc(x.ar || '')}</div>${recBlock('', x.t)}</div>`).join('')}</div>` : ''}`;
+}
+function hl(t, used) {
+  let h = esc(t); (used || []).forEach(u => { const re = new RegExp('\\b(' + String(u).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')', 'ig'); h = h.replace(re, '<b>$1</b>'); }); return `<bdi dir="ltr" class="en">${h}</bdi>`;
+}
+function vMe() {
+  const weak = Object.entries(S.weak).sort((a, b) => b[1].n - a[1].n).slice(0, 8);
+  return `<div class="card"><h2>مفتاح Gemini</h2><div class="mut">للكلمات والقصص والصوت. محفوظ على موبايلك بس. اكتبه هنا في التطبيق، مش في الشات.</div>
+  <form id="gForm"><input name="k" type="password" placeholder="${gkey() ? '✓ محفوظ' : 'الصق المفتاح'}" autocomplete="off" dir="ltr"><button class="btn">${gkey() ? 'غيّر المفتاح' : 'احفظ'}</button></form><div class="row2">${gkey() ? '<button class="btn sec small" id="gTest">جرب المفتاح</button><button class="btn del" id="gDel">امسح</button>' : ''}</div><div class="mut" id="gMsg"></div></div>
+  <div class="card"><h2>مفتاح Azure (تقييم النطق)</h2><div class="mut">من Azure Speech. المفتاح والمنطقة (زي westeurope). محفوظين على موبايلك بس.</div>
+  <form id="aForm"><input name="r" placeholder="المنطقة مثلا westeurope" value="${esc(aregion())}" dir="ltr" autocomplete="off"><input name="k" type="password" placeholder="${akey() ? '✓ محفوظ' : 'الصق مفتاح Azure'}" autocomplete="off" dir="ltr" style="margin-top:8px"><button class="btn">احفظ</button></form><div class="row2">${akey() ? '<button class="btn sec small" id="aTest">جرب Azure</button><button class="btn del" id="aDel">امسح</button>' : ''}</div><div class="mut" id="aMsg"></div></div>
+  <div class="card"><h2>استيراد كلماتك القديمة</h2><div class="mut">الصق كلمات أو جمل، واحدة في كل سطر. هتضاف للمكتبة وتقدر تشرحها بعدين من تبويب المكتبة. لو الجملة فيها أكتر من 3 كلمات بتتحسب جملة.</div><textarea id="imp" rows="6" dir="ltr" placeholder="reliable&#10;I understand your frustration"></textarea><button class="btn sec" id="impBtn">استورد</button><div class="mut" id="impMsg"></div></div>
+  ${weak.length ? `<div class="card"><h2>الأصوات اللي بتغلط فيها</h2><div class="mut">من تسجيلاتك، الأكتر تكرارا:</div><div class="chipsx">${weak.map(([p, x]) => `<span>${L(p)} × ${x.n}</span>`).join('')}</div></div>` : ''}
+  <div class="card"><h2>نسخة احتياطية</h2><div class="row2"><button class="btn sec small" id="bk">حمّل نسخة</button><label class="btn sec small" style="text-align:center">استرجع<input type="file" id="rs" accept=".json" hidden></label></div><div class="mut">خد نسخة كل فترة واحفظها في Google Drive.</div></div>`;
+}
+function render() {
+  nav(); $('#hdrDate').textContent = today();
+  $('#app').innerHTML = { today: vToday, lib: vLib, rev: vRev, story: vStory, me: vMe }[S.tab]();
+}
+
+// ---------- AI actions ----------
+async function genDaily() {
+  ui.busy = 'gen'; ui.msg = ''; render();
+  try {
+    const have = S.words.map(w => w.w).slice(-150).join(', ');
+    const r = await gemini(`Give me 5 NEW English words or short phrases (a mix of useful vocabulary, phrasal verbs, and one American idiom) for a customer service agent speaking with American callers. Avoid these words I already know: ${have || 'none'}.\nAlso give 5 NEW everyday sentences I can use at work or in daily life (not copies of the examples).\nReply with JSON {"words":[${WORD_SHAPE}],"sents":[{"t":"sentence","ar":"Egyptian Arabic meaning"}]}`, SYS);
+    (r.words || []).slice(0, 5).forEach(w => addWord(w)); (r.sents || []).slice(0, 5).forEach(s => addSent(s.t, s.ar)); save();
+    ui.msg = 'اتضافوا للمكتبة. دوس على الكلمة تشوف الشرح.';
+  } catch (e) { ui.msg = aiErr(e); }
+  ui.busy = ''; render();
+}
+async function enrichOne(w) {
+  const r = await gemini(`Explain this English item for me: "${w.w}". If it is a full sentence, put it in w unchanged and explain the key phrase. Reply with JSON ${WORD_SHAPE}`, SYS);
+  Object.assign(w, { pos: r.pos, ar: r.ar, ex: r.ex || [], work: r.work, reg: r.reg, colloc: r.colloc || [], ask: r.ask, enriched: true });
+}
+async function enrichAll(msgEl) {
+  const todo = S.words.filter(w => !w.ar).slice(0, 12);
+  for (let i = 0; i < todo.length; i++) { msgEl.textContent = 'بشرح ' + (i + 1) + ' من ' + todo.length + '...'; try { await enrichOne(todo[i]); save(); } catch (e) { msgEl.textContent = aiErr(e); return; } }
+  render();
+}
+async function makeStory() {
+  const src = ui.src || 'today'; let ws = src === 'today' ? todayWords() : src === 'recent' ? S.words.slice(-15) : S.words.slice().sort(() => Math.random() - .5).slice(0, 20);
+  ui.msgFor = 'story';
+  if (!ws.length) { ui.msg = 'مفيش كلمات في الاختيار ده. ضيف كلمات الأول.'; render(); return; }
+  ui.busy = 'story'; ui.msg = ''; render();
+  try {
+    const r = await gemini(`Write a short, natural American English story (8 to 12 short sentences, simple B1 level, in a customer-service or daily-life setting) that uses ALL of these words or phrases naturally: ${ws.map(w => w.w).join(', ')}.\nReply with JSON {"title":"short title","s":[{"t":"sentence","ar":"Egyptian Arabic meaning"}]}`, SYS);
+    if (!r.s || !r.s.length) throw new Error('EMPTY');
+    ui.story = { title: r.title, s: r.s, used: ws.map(w => w.w) };
+  } catch (e) { ui.msg = aiErr(e); }
+  ui.busy = ''; render();
+}
+
+// ---------- events ----------
+document.addEventListener('click', async e => {
+  const t = e.target.closest('[data-tab],[data-act],[data-src],#gTest,#gDel,#aTest,#aDel,#impBtn,#bk'); if (!t) return;
+  if (t.dataset.tab) { S.tab = t.dataset.tab; save(); ui.msg = ''; render(); window.scrollTo(0, 0); return; }
+  if (t.dataset.src) { ui.src = t.dataset.src; render(); return; }
+  if (t.id === 'gDel') { localStorage.removeItem(GK); render(); return; }
+  if (t.id === 'aDel') { localStorage.removeItem(AK); localStorage.removeItem(AR); render(); return; }
+  if (t.id === 'gTest') { $('#gMsg').textContent = '...'; try { const r = await gemini('Reply with JSON {"ok":true}'); $('#gMsg').textContent = r && r.ok ? '✓ المفتاح شغال.' : 'اتقبل لكن الرد غريب.'; } catch (x) { $('#gMsg').textContent = aiErr(x); } try { await geminiTTS('Hello'); $('#gMsg').textContent += ' ✓ الصوت شغال.'; } catch (x) { $('#gMsg').textContent += ' الصوت: ' + aiErr(x); } return; }
+  if (t.id === 'aTest') {
+    $('#aMsg').textContent = 'بجرب...';
+    try { const r = await fetch('https://' + aregion().trim() + '.stt.speech.microsoft.com/speech/recognition/conversation/cognitiveservices/v1?language=en-US', { method: 'POST', headers: { 'Ocp-Apim-Subscription-Key': akey().trim(), 'Content-Type': 'audio/wav; codecs=audio/pcm; samplerate=16000' }, body: pcmToWav(new Int16Array(8000).buffer, 16000) }); $('#aMsg').textContent = r.status === 401 || r.status === 403 || r.status === 404 ? 'المفتاح أو المنطقة غلط (' + r.status + ').' : r.ok || r.status === 200 ? '✓ المفتاح شغال.' : 'رد غريب: ' + r.status; } catch (x) { $('#aMsg').textContent = 'مفيش اتصال بـAzure. اتأكد من المنطقة.'; }
+    return;
+  }
+  if (t.id === 'impBtn') {
+    const lines = $('#imp').value.split('\n').map(x => x.trim()).filter(Boolean); let n = 0;
+    lines.forEach(l => { if (l.split(/\s+/).length > 3) addSent(l, ''); else if (addWord({ w: l, enriched: false })) n++; }); save();
+    $('#impMsg').textContent = 'اتضافوا ' + lines.length + ' سطر. روح المكتبة واشرح الكلمات.'; $('#imp').value = ''; return;
+  }
+  if (t.id === 'bk') { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(S)], { type: 'application/json' })); a.download = 'english-backup-' + today() + '.json'; a.click(); return; }
+  const act = t.dataset.act;
+  if (act === 'gen') return genDaily();
+  if (act === 'story') return makeStory();
+  if (act === 'say') { const b = t.closest('.recbox,.rv'); let el = b && b.querySelector('.say'); if (el && !el.id) el.id = 'sy' + uid(); return speak(t.dataset.t, el && el.id); }
+  if (act === 'rec') return onRec(t);
+  if (act === 'open') { if (e.target.closest('.recbox,button,input')) return; ui.open = ui.open === t.dataset.id ? null : t.dataset.id; const y = window.scrollY; render(); window.scrollTo(0, y); return; }
+  if (act === 'delw') { e.stopPropagation(); if (t.dataset.sure) { S.words = S.words.filter(w => w.id !== t.dataset.id); save(); render(); } else { t.dataset.sure = 1; t.textContent = 'أكيد؟ دوس تاني'; } return; }
+  if (act === 'enrich') return enrichAll($('#enMsg'));
+  if (act === 'show') { ui.review = t.dataset.id; render(); return; }
+  if (act === 'rate') { const w = S.words.find(x => x.id === t.dataset.id); if (t.dataset.v === '1') w.box = Math.min(5, (w.box || 0) + 1); else w.box = 0; w.due = addDays(SRS[w.box] || 1); if (w.box === 0) w.due = addDays(0); ui.review = null; save(); if (w.box === 0) { const d = due().filter(x => x.id !== w.id); } render(); return; }
+});
+document.addEventListener('submit', async e => {
+  e.preventDefault(); const f = e.target;
+  if (f.id === 'gForm') { const k = f.k.value.trim(); if (!k) return; localStorage.setItem(GK, k); render(); }
+  if (f.id === 'aForm') { const r = f.r.value.trim().toLowerCase(), k = f.k.value.trim(); if (r) localStorage.setItem(AR, r); if (k) localStorage.setItem(AK, k); render(); }
+  if (f.id === 'addForm') {
+    const v = f.w.value.trim(); if (!v) return; const m = $('#addMsg'); m.textContent = 'بشرح...';
+    if (v.split(/\s+/).length > 3) { addSent(v, ''); save(); f.w.value = ''; render(); return; }
+    const w = addWord({ w: v, enriched: false });
+    try { await enrichOne(w); save(); ui.open = w.id; } catch (x) { save(); m.textContent = 'اتضافت من غير شرح: ' + aiErr(x); return; }
+    render();
+  }
+});
+document.addEventListener('input', e => { if (e.target.id === 'q') { ui.filter = e.target.value; const p = e.target.selectionStart; render(); const q = $('#q'); q.focus(); q.setSelectionRange(p, p); } });
+document.addEventListener('change', e => {
+  if (e.target.id === 'rs') { const f = e.target.files[0]; if (!f) return; f.text().then(t => { try { const o = JSON.parse(t); if (!Array.isArray(o.words)) throw 0; S = Object.assign(defaults(), o); save(); render(); } catch (x) { alert('الملف مش نسخة صحيحة.'); } }); }
+});
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });
+render();
