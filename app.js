@@ -16,9 +16,9 @@ let ui = { busy: '', msg: '', story: null, cur: null, review: null, filter: '', 
 
 // ---------- Gemini text ----------
 const MODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'];
-async function gemini(prompt, system) {
+async function gemini(prompt, system, audio) {
   const key = gkey(); if (!key) throw new Error('NOKEY');
-  const body = { contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { responseMimeType: 'application/json', temperature: 0.7 } };
+  const body = { contents: [{ role: 'user', parts: [{ text: prompt }].concat(audio ? [{ inline_data: { mime_type: 'audio/wav', data: audio } }] : []) }], generationConfig: { responseMimeType: 'application/json', temperature: 0.7 } };
   if (system) body.systemInstruction = { parts: [{ text: system }] };
   let lastErr;
   for (const m of MODELS) {
@@ -90,8 +90,8 @@ async function speak(text, noteId) {
 // ---------- recording + Azure pronunciation assessment ----------
 let rec = null;
 async function startRec() {
-  let stream; try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch (e) { throw new Error('NOMIC'); }
-  const mr = new MediaRecorder(stream), chunks = [];
+  let stream; try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); } catch (e) { throw new Error('NOMIC'); }
+  const mt = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'].find(t => window.MediaRecorder && MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t)); let mr; try { mr = mt ? new MediaRecorder(stream, { mimeType: mt }) : new MediaRecorder(stream); } catch (e) { stream.getTracks().forEach(t => t.stop()); throw new Error('BAD:المتصفح مش بيدعم التسجيل. جرب كروم.'); } const chunks = [];
   mr.ondataavailable = e => chunks.push(e.data);
   rec = { mr, chunks, stream, started: Date.now() };
   mr.start();
@@ -105,17 +105,35 @@ function stopRec() {
 }
 async function toWav16(blob) {
   const ctx = new (window.AudioContext || window.webkitAudioContext)();
-  const buf = await ctx.decodeAudioData(await blob.arrayBuffer()); ctx.close();
+  let buf; try { buf = await ctx.decodeAudioData(await blob.arrayBuffer()); } catch (e) { throw new Error('NOSPEECH'); } ctx.close();
   const off = new OfflineAudioContext(1, Math.ceil(buf.duration * 16000), 16000), src = off.createBufferSource();
   src.buffer = buf; src.connect(off.destination); src.start();
   const out = await off.startRendering(), f = out.getChannelData(0), pcm = new Int16Array(f.length);
   let peak = 0; for (let i = 0; i < f.length; i++) { const s = Math.max(-1, Math.min(1, f[i])); pcm[i] = s < 0 ? s * 0x8000 : s * 0x7fff; peak = Math.max(peak, Math.abs(s)); }
   return { wav: pcmToWav(pcm.buffer, 16000), sec: buf.duration, peak };
 }
+function b64(buf) { const u = new Uint8Array(buf); let s = ''; for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode.apply(null, u.subarray(i, i + 8192)); return btoa(s); }
+async function assessGemini(wav, ref) {
+  const sys = 'You are a kind, honest English pronunciation coach for an Egyptian Arabic speaker who works in customer service with Americans. You hear a recording of the learner reading a sentence. First transcribe EXACTLY what you hear, literally, even if it differs from the target sentence. Do not auto-correct. Then compare with the target. Common Egyptian-speaker issues: th (as t/s/z/d), v (as f/b), p (as b), short/long vowels, final consonants, word stress. Never invent problems you cannot hear. If the audio is silent or unclear, set level to "unclear". Write all tips in Egyptian Arabic colloquial; keep English words in English. Return only JSON.';
+  const q = 'Target sentence: "' + ref + '"\nReturn JSON: {"heard": string (literal transcript), "level": "great"|"good"|"needs_work"|"unclear", "missed": [words from target not said or clearly wrong], "focus": [{"word": string, "sound": string like "th" or "v" or "" , "tip": short Egyptian Arabic tip on how to make the sound}], "summary": one short Egyptian Arabic sentence}. At most 4 focus items.';
+  return gemini(q, sys, b64(wav));
+}
+function renderGem(j) {
+  const lv = { great: ['good', 'ممتاز تقريبا'], good: ['good', 'كويس'], needs_work: ['mid', 'محتاج شغل'], unclear: ['bad', 'مش واضح'] }[j.level] || ['mid', 'تقدير'];
+  const foc = (Array.isArray(j.focus) ? j.focus : []).slice(0, 4);
+  foc.forEach(f => { const p = String(f.sound || '').toLowerCase().trim(); if (p && p.length <= 3) { const x = S.weak[p] || { n: 0 }; x.n++; S.weak[p] = x; } });
+  save();
+  return `<div class="assess"><div class="scores"><div class="sc ${lv[0]}" style="grid-column:1/-1"><b style="font-size:20px">${lv[1]}</b><small>تقدير تقريبي مش درجة رسمية</small></div></div>
+  <div class="note"><b>اللي سمعته منك:</b><br><span dir="ltr">${esc(j.heard || '')}</span></div>
+  ${foc.length ? '<div class="note"><b>ركز على:</b><br>' + foc.map(f => `<span dir="ltr">${esc(f.word)}</span>${f.sound ? ' (صوت ' + L(f.sound) + ')' : ''}: ${esc(f.tip || '')}`).join('<br>') + '</div>' : ''}
+  ${j.summary ? '<div class="mut">' + esc(j.summary) + '</div>' : ''}
+  <div class="mut">ده تقدير من Gemini بيسمع تسجيلك، ممكن يغلط أو يفوّت. مش بديل لمدرس أو لتقييم رسمي. التسجيل بيتبعت لجوجل.</div></div>`;
+}
 async function assess(blob, ref) {
-  if (!akey() || !aregion()) throw new Error('NOAZ');
   const { wav, sec, peak } = await toWav16(blob);
-  if (peak < 0.02) throw new Error('NOSPEECH');
+  if (peak < 0.02 || sec < 0.7) throw new Error('NOSPEECH');
+  if (sec > 45) throw new Error('BAD:التسجيل طويل. سجل جملة واحدة.');
+  if (!(akey() && aregion())) { if (!gkey()) throw new Error('NOKEY'); return { gem: await assessGemini(wav, ref) }; }
   if (sec > 29) throw new Error('BAD:التسجيل أطول من 30 ثانية. سجل جملة أقصر.');
   const cfg = btoa(JSON.stringify({ ReferenceText: ref, GradingSystem: 'HundredMark', Granularity: 'Phoneme', Dimension: 'Comprehensive', EnableMiscue: 'True' }));
   let r; try { r = await fetch('https://' + aregion().trim() + '.stt.speech.microsoft.com/speech/recognition/conversation/cognitiveservices/v1?language=en-US&format=detailed', { method: 'POST', headers: { 'Ocp-Apim-Subscription-Key': akey().trim(), 'Content-Type': 'audio/wav; codecs=audio/pcm; samplerate=16000', 'Pronunciation-Assessment': cfg, Accept: 'application/json' }, body: wav }); } catch (e) { throw new Error('NET'); }
@@ -149,7 +167,7 @@ async function onRec(btn) {
     btn.textContent = '⏹ وقف'; btn.classList.add('live'); say.textContent = 'بسجل... اقرا الجملة وبعدين دوس وقف.'; return;
   }
   btn.disabled = true; btn.textContent = '...'; say.textContent = 'بحلل نطقك...';
-  try { const blob = await stopRec(); const nb = await assess(blob, ref); res.innerHTML = renderAssess(nb); say.textContent = ''; } catch (e) { say.textContent = aiErr(e); }
+  try { const blob = await stopRec(); const nb = await assess(blob, ref); res.innerHTML = nb.gem ? renderGem(nb.gem) : renderAssess(nb); say.textContent = ''; } catch (e) { say.textContent = aiErr(e); }
   btn.disabled = false; btn.classList.remove('live'); btn.textContent = '🎙 سجل تاني';
 }
 
@@ -210,7 +228,7 @@ function vMe() {
   const weak = Object.entries(S.weak).sort((a, b) => b[1].n - a[1].n).slice(0, 8);
   return `<div class="card"><h2>مفتاح Gemini</h2><div class="mut">للكلمات والقصص والصوت. محفوظ على موبايلك بس. اكتبه هنا في التطبيق، مش في الشات.</div>
   <form id="gForm"><input name="k" type="password" placeholder="${gkey() ? '✓ محفوظ' : 'الصق المفتاح'}" autocomplete="off" dir="ltr"><button class="btn">${gkey() ? 'غيّر المفتاح' : 'احفظ'}</button></form><div class="row2">${gkey() ? '<button class="btn sec small" id="gTest">جرب المفتاح</button><button class="btn del" id="gDel">امسح</button>' : ''}</div><div class="mut" id="gMsg"></div></div>
-  <div class="card"><h2>مفتاح Azure (تقييم النطق)</h2><div class="mut">من Azure Speech. المفتاح والمنطقة (زي westeurope). محفوظين على موبايلك بس.</div>
+  <div class="card"><h2>مفتاح Azure (اختياري)</h2><div class="mut">تقييم النطق بيشتغل بمفتاح Gemini لوحده. لو عندك Azure Speech حطه هنا وهيدي درجات تفصيلية. المفتاح والمنطقة (زي westeurope). محفوظين على موبايلك بس.</div>
   <form id="aForm"><input name="r" placeholder="المنطقة مثلا westeurope" value="${esc(aregion())}" dir="ltr" autocomplete="off"><input name="k" type="password" placeholder="${akey() ? '✓ محفوظ' : 'الصق مفتاح Azure'}" autocomplete="off" dir="ltr" style="margin-top:8px"><button class="btn">احفظ</button></form><div class="row2">${akey() ? '<button class="btn sec small" id="aTest">جرب Azure</button><button class="btn del" id="aDel">امسح</button>' : ''}</div><div class="mut" id="aMsg"></div></div>
   <div class="card"><h2>استيراد كلماتك القديمة</h2><div class="mut">الصق كلمات أو جمل، واحدة في كل سطر. هتضاف للمكتبة وتقدر تشرحها بعدين من تبويب المكتبة. لو الجملة فيها أكتر من 3 كلمات بتتحسب جملة.</div><textarea id="imp" rows="6" dir="ltr" placeholder="reliable&#10;I understand your frustration"></textarea><button class="btn sec" id="impBtn">استورد</button><div class="mut" id="impMsg"></div></div>
   ${weak.length ? `<div class="card"><h2>الأصوات اللي بتغلط فيها</h2><div class="mut">من تسجيلاتك، الأكتر تكرارا:</div><div class="chipsx">${weak.map(([p, x]) => `<span>${L(p)} × ${x.n}</span>`).join('')}</div></div>` : ''}
