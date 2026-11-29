@@ -212,14 +212,14 @@ function vRev() {
   const d = due();
   if (!d.length) return `<div class="card"><h2>المراجعة</h2><div class="mut">مفيش كلمات مستحقة دلوقتي. ${S.words.length ? 'كلماتك راجعة في ميعادها.' : 'ضيف كلمات الأول.'}</div></div>`;
   const w = d[0];
-  return `<div class="card"><h2>مراجعة (${d.length} باقي)</h2><div class="rv"><div class="big">${L(w.w)}</div><button class="btn sec small" data-act="say" data-t="${esc(w.w)}">🔊</button><div class="mut say"></div>${ui.review === w.id ? `<div class="ar">${esc(w.ar || '')}</div>${(w.ex || []).map(e => `<div class="ex">${L(e)}</div>`).join('')}${w.work ? `<div class="note">💼 ${esc(w.work)}</div>` : ''}<div class="row2"><button class="btn del" data-act="rate" data-id="${w.id}" data-v="0">نسيتها</button><button class="btn" data-act="rate" data-id="${w.id}" data-v="1">فاكرها</button></div>` : `<div class="mut">فكر في معناها وإزاي تستخدمها، وبعدين:</div><button class="btn sec" data-act="show" data-id="${w.id}">اظهر الإجابة</button>`}</div></div>`;
+  return `<div class="card"><h2>مراجعة (${d.length} باقي)</h2><div class="rv"><div class="big">${L(w.w)}</div><button class="btn sec small" data-act="say" data-t="${esc(w.w)}">🔊</button><div class="mut say"></div>${S.peek && ui.review !== w.id ? `<div class="ar">${esc(w.ar || '')}</div>` : ''}${ui.review === w.id ? `<div class="ar">${esc(w.ar || '')}</div>${(w.ex || []).map(e => `<div class="ex">${L(e)}</div>`).join('')}${w.work ? `<div class="note">💼 ${esc(w.work)}</div>` : ''}<div class="row2"><button class="btn del" data-act="rate" data-id="${w.id}" data-v="0">نسيتها</button><button class="btn" data-act="rate" data-id="${w.id}" data-v="1">فاكرها</button></div>` : `<div class="mut">فكر في معناها وإزاي تستخدمها، وبعدين:</div><button class="btn sec" data-act="show" data-id="${w.id}">اظهر الإجابة</button>`}</div><label class="peek"><input type="checkbox" data-act="peek" ${S.peek ? 'checked' : ''}> اظهر المعنى قبل ما أتختبر</label></div>`;
 }
 function vStory() {
   const tw = todayWords().length;
   const st = ui.story;
   return `<div class="card"><h2>قصة من كلماتك</h2><div class="seg" id="srcSeg">${[['today', 'كلمات النهاردة', tw], ['recent', 'آخر 15 كلمة', Math.min(15, S.words.length)], ['all', 'المكتبة كلها', S.words.length]].map(([k, n, c]) => `<button data-src="${k}" class="${(ui.src || 'today') === k ? 'on' : ''}">${n}<small>${c}</small></button>`).join('')}</div>
   <button class="btn" data-act="story" ${ui.busy ? 'disabled' : ''}>${ui.busy === 'story' ? 'بكتب القصة...' : 'اكتب قصة'}</button><div class="note" id="stMsg" ${ui.msg && ui.msgFor === 'story' ? '' : 'hidden'}>${esc(ui.msgFor === 'story' ? ui.msg : '')}</div></div>
-  ${st ? `<div class="card"><h2>${L(st.title || 'Story')}</h2><div class="mut">دوس على أي جملة تسمعها وتسجل نفسك. الكلمات الغامقة من مكتبتك.</div>${st.s.map((x, i) => `<div class="sent"><div class="ex st">${hl(x.t, st.used)}</div><div class="ar">${esc(x.ar || '')}</div>${recBlock('', x.t)}</div>`).join('')}</div>` : ''}`;
+  ${st ? `<div class="card"><h2>${L(st.title || 'Story')}</h2><div class="mut">القصة ${st.segs.length} أجزاء. لكل جزء: اسمعه كله، وبعدين سجل نفسك وانت بتقلده (شادو). تحت كل جزء الجمل بالمعنى.</div></div>${st.segs.map((g, k) => { const txt = g.s.map(x => x.t).join(' '); return `<div class="card"><h2>الجزء ${k + 1} من ${st.segs.length}</h2><div class="ex st" dir="ltr">${hl(txt, st.used)}</div>${recBlock('', txt)}<details><summary class="mut">المعنى بالمصري</summary>${g.s.map(x => `<div class="sent"><div class="ex st">${hl(x.t, st.used)}</div><div class="ar">${esc(x.ar || '')}</div></div>`).join('')}</details></div>`; }).join('')}` : ''}`;
 }
 function hl(t, used) {
   let h = esc(t); (used || []).forEach(u => { const re = new RegExp('\\b(' + String(u).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')', 'ig'); h = h.replace(re, '<b>$1</b>'); }); return `<bdi dir="ltr" class="en">${h}</bdi>`;
@@ -265,9 +265,9 @@ async function makeStory() {
   if (!ws.length) { ui.msg = 'مفيش كلمات في الاختيار ده. ضيف كلمات الأول.'; render(); return; }
   ui.busy = 'story'; ui.msg = ''; render();
   try {
-    const r = await gemini(`Write a short, natural American English story (8 to 12 short sentences, simple B1 level, in a customer-service or daily-life setting) that uses ALL of these words or phrases naturally: ${ws.map(w => w.w).join(', ')}.\nReply with JSON {"title":"short title","s":[{"t":"sentence","ar":"Egyptian Arabic meaning"}]}`, SYS);
-    if (!r.s || !r.s.length) throw new Error('EMPTY');
-    ui.story = { title: r.title, s: r.s, used: ws.map(w => w.w) };
+    const r = await gemini(`Write a full, long, natural American English story (about 9 segments, each segment 3 to 4 short sentences, so about 30 sentences total; simple B1 level; a coherent plot with a beginning, a problem and an ending; set in a customer-service or daily-life setting) that uses ALL of these words or phrases naturally: ${ws.map(w => w.w).join(', ')}. Each segment must be easy to read aloud in about 15 seconds.\nReply with JSON {"title":"short title","segs":[{"s":[{"t":"sentence","ar":"Egyptian Arabic meaning"}]}]}`, SYS);
+    const segs = (r.segs || []).filter(g => g && g.s && g.s.length); if (!segs.length) throw new Error('EMPTY');
+    ui.story = { title: r.title, segs, used: ws.map(w => w.w) };
   } catch (e) { ui.msg = aiErr(e); }
   ui.busy = ''; render();
 }
@@ -293,6 +293,7 @@ document.addEventListener('click', async e => {
   if (t.id === 'bk') { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(S)], { type: 'application/json' })); a.download = 'english-backup-' + today() + '.json'; a.click(); return; }
   const act = t.dataset.act;
   if (act === 'gen') return genDaily();
+  if (act === 'peek') { S.peek = t.checked; save(); render(); return; }
   if (act === 'story') return makeStory();
   if (act === 'say') { const b = t.closest('.recbox,.rv'); let el = b && b.querySelector('.say'); if (el && !el.id) el.id = 'sy' + uid(); return speak(t.dataset.t, el && el.id); }
   if (act === 'rec') return onRec(t);
