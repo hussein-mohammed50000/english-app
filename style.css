@@ -128,3 +128,6 @@ nav button{font-size:13px;padding:12px 2px}
 .wl{margin:10px 0;font-size:17px;line-height:2}.w{padding:1px 4px;border-radius:6px;background:#ffffff0d}
 textarea{resize:vertical}
 [hidden]{display:none!important}
+
+.peek{display:flex;align-items:center;gap:8px;margin-top:14px;color:var(--mut);font-size:13px}.peek input{width:auto;margin:0}details summary{cursor:pointer;margin-top:10px}
+.ex.st b{display:inline;margin:0}
