@@ -115,11 +115,12 @@ async function toWav16(blob) {
 function b64(buf) { const u = new Uint8Array(buf); let s = ''; for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode.apply(null, u.subarray(i, i + 8192)); return btoa(s); }
 async function assessGemini(wav, ref) {
   const sys = 'You are a kind, honest English pronunciation coach for an Egyptian Arabic speaker who works in customer service with Americans. You hear a recording of the learner reading a sentence. First transcribe EXACTLY what you hear, literally, even if it differs from the target sentence. Do not auto-correct. Then compare with the target. Common Egyptian-speaker issues: th (as t/s/z/d), v (as f/b), p (as b), short/long vowels, final consonants, word stress. Never invent problems you cannot hear. If the audio is silent or unclear, set level to "unclear". Write all tips in Egyptian Arabic colloquial; keep English words in English. Return only JSON.';
-  const q = 'Target sentence: "' + ref + '"\nReturn JSON: {"heard": string (literal transcript), "level": "great"|"good"|"needs_work"|"unclear", "missed": [words from target not said or clearly wrong], "focus": [{"word": string, "sound": string like "th" or "v" or "" , "tip": short Egyptian Arabic tip on how to make the sound}], "summary": one short Egyptian Arabic sentence}. At most 4 focus items.';
-  return gemini(q, sys, b64(wav));
+  const q = 'Target ' + (ref.trim().split(/\s+/).length === 1 ? 'WORD (single word; judge only this word)' : 'sentence') + ': "' + ref + '"\nReturn JSON: {"heard": string (literal transcript), "correct": true if a native American listener would clearly understand it as the target (boolean), "level": "great"|"good"|"needs_work"|"unclear", "missed": [words from target not said or clearly wrong], "focus": [{"word": string, "sound": string like "th" or "v" or "" , "tip": short Egyptian Arabic tip on how to make the sound}], "summary": one short Egyptian Arabic sentence}. At most 4 focus items.';
+  const r = await gemini(q, sys, b64(wav)); r.single = ref.trim().split(/\s+/).length === 1; return r;
 }
 function renderGem(j) {
-  const lv = { great: ['good', 'ممتاز تقريبا'], good: ['good', 'كويس'], needs_work: ['mid', 'محتاج شغل'], unclear: ['bad', 'مش واضح'] }[j.level] || ['mid', 'تقدير'];
+  let lv = { great: ['good', 'ممتاز تقريبا'], good: ['good', 'كويس'], needs_work: ['mid', 'محتاج شغل'], unclear: ['bad', 'مش واضح'] }[j.level] || ['mid', 'تقدير'];
+  if (j.single && typeof j.correct === 'boolean') lv[0] = j.correct ? 'good' : 'bad', lv[1] = j.correct ? 'نطقتها صح' : 'محتاجة تصليح';
   const foc = (Array.isArray(j.focus) ? j.focus : []).slice(0, 4);
   foc.forEach(f => { const p = String(f.sound || '').toLowerCase().trim(); if (p && p.length <= 3) { const x = S.weak[p] || { n: 0 }; x.n++; S.weak[p] = x; } });
   save();
@@ -265,7 +266,7 @@ async function makeStory() {
   if (!ws.length) { ui.msg = 'مفيش كلمات في الاختيار ده. ضيف كلمات الأول.'; render(); return; }
   ui.busy = 'story'; ui.msg = ''; render();
   try {
-    const r = await gemini(`Write a full, long, natural American English story (about 9 segments, each segment 3 to 4 short sentences, so about 30 sentences total; simple B1 level; a coherent plot with a beginning, a problem and an ending; set in a customer-service or daily-life setting) that uses ALL of these words or phrases naturally: ${ws.map(w => w.w).join(', ')}. Each segment must be easy to read aloud in about 15 seconds.\nReply with JSON {"title":"short title","segs":[{"s":[{"t":"sentence","ar":"Egyptian Arabic meaning"}]}]}`, SYS);
+    const r = await gemini(`Write a full, long, natural American English story (about 9 segments, each segment 3 to 4 short sentences, so about 30 sentences total; simple B1 level; a coherent plot with a beginning, a problem and an ending). The story must be about ordinary everyday life (for example family, friends, neighbors, shopping, cooking, travel, a trip, health, school, hobbies, weekend plans). Do NOT set it in a call center, customer service, or any workplace. Pick one everyday topic at random (variety seed: ' + Math.floor(Math.random() * 1000) + ') that uses ALL of these words or phrases naturally: ${ws.map(w => w.w).join(', ')}. Each segment must be easy to read aloud in about 15 seconds.\nReply with JSON {"title":"short title","segs":[{"s":[{"t":"sentence","ar":"Egyptian Arabic meaning"}]}]}`, SYS);
     const segs = (r.segs || []).filter(g => g && g.s && g.s.length); if (!segs.length) throw new Error('EMPTY');
     ui.story = { title: r.title, segs, used: ws.map(w => w.w) };
   } catch (e) { ui.msg = aiErr(e); }
@@ -321,3 +322,29 @@ document.addEventListener('change', e => {
 });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });
 render();
+
+// ---------- tap any English word ----------
+function wordAt(x, y) {
+  let r = null;
+  if (document.caretRangeFromPoint) r = document.caretRangeFromPoint(x, y);
+  else if (document.caretPositionFromPoint) { const p = document.caretPositionFromPoint(x, y); if (p) { r = document.createRange(); r.setStart(p.offsetNode, p.offset); } }
+  if (!r || r.startContainer.nodeType !== 3) return '';
+  const t = r.startContainer.textContent, ch = /[A-Za-z'\u2019-]/;
+  let a = r.startOffset, b = a; while (a > 0 && ch.test(t[a - 1])) a--; while (b < t.length && ch.test(t[b])) b++;
+  return t.slice(a, b).replace(/^[-'\u2019]+|[-'\u2019]+$/g, '');
+}
+function closeWs() { const w = $('#ws'); if (w) w.remove(); if (rec) { try { rec.mr.stop(); rec.stream.getTracks().forEach(t => t.stop()); } catch (e) { } rec = null; } }
+function openWs(word) {
+  closeWs();
+  const d = document.createElement('div'); d.id = 'ws'; d.className = 'ws';
+  d.innerHTML = `<div class="wsh"><div class="big en" dir="ltr">${esc(word)}</div><button class="btn del small" id="wsx">✕</button></div>${recBlock('', word)}`;
+  document.body.appendChild(d);
+  speak(word, null);
+}
+document.addEventListener('click', e => {
+  if (e.target.closest('#ws')) { if (e.target.closest('#wsx')) closeWs(); return; }
+  if (e.target.closest('button,input,textarea,select,summary,a,nav,header')) return;
+  const host = e.target.closest('.en,.ex,.big,.bubble'); if (!host) return;
+  const w = wordAt(e.clientX, e.clientY); if (!w || w.length < 2 || !/[A-Za-z]/.test(w)) return;
+  e.stopImmediatePropagation(); e.preventDefault(); openWs(w);
+}, true);
