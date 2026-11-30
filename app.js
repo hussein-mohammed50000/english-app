@@ -12,7 +12,7 @@ const gkey = () => localStorage.getItem(GK) || '';
 const akey = () => localStorage.getItem(AK) || '';
 const aregion = () => localStorage.getItem(AR) || '';
 const L = s => `<bdi dir="ltr" class="en">${esc(s)}</bdi>`;
-let ui = { busy: '', msg: '', story: null, cur: null, review: null, filter: '', open: null, last: null };
+let ui = { lt: 'all', fresh: null, busy: '', msg: '', story: null, cur: null, review: null, filter: '', open: null, last: null };
 
 // ---------- Gemini text ----------
 const MODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'];
@@ -40,8 +40,12 @@ function aiErr(e) {
   const t = { NOKEY: 'حط مفتاح Gemini الأول من تبويب الإعدادات.', BADKEY: 'المفتاح مش مقبول. انسخه كامل من Google AI Studio.', QUOTA: 'خلصت الحصة المجانية دلوقتي. استنى شوية وجرب تاني.', NET: 'مفيش نت أو الخدمة مش مفتوحة من شبكتك.', MODEL: 'الموديل مش متاح بالمفتاح ده حاليا.', EMPTY: 'الرد جه غير مفهوم. جرب تاني.', NOAZ: 'حط مفتاح Azure والمنطقة الأول من الإعدادات.', BADAZ: 'مفتاح Azure أو المنطقة غلط.', NOMIC: 'المتصفح مش واخد إذن الميكروفون. اسمح له من إعدادات الموقع.', NOSPEECH: 'مسمعتش صوت واضح. قرّب من الميكروفون وجرب تاني.' }[m];
   return t || 'حصلت مشكلة: ' + m.slice(0, 120);
 }
-const SYS = 'You are an English coach for an Egyptian Arabic speaker who works in customer service with American callers. Use natural American English. Explanations in simple Egyptian Arabic. Reply ONLY with JSON.';
-const WORD_SHAPE = '{"w":"word or phrase","pos":"part of speech","ar":"short Egyptian Arabic meaning","ex":["2 natural American example sentences"],"work":"one sentence in Egyptian Arabic: can I use it at work with customers, and in what situation","reg":"formal|neutral|casual|slang","colloc":["2-4 common word combinations"],"ask":"one example of how to ask or say it in a real situation"}';
+const SYS = 'You are an English coach for an Egyptian Arabic speaker who wants natural, everyday American English for daily life (home, family, friends, shopping, food, travel, health, hobbies, social situations). Use natural American English. Explanations in simple Egyptian Arabic. Reply ONLY with JSON.';
+const WORD_SHAPE = '{"w":"word or phrase","kind":"word|phrasal|idiom|phrase","pos":"part of speech","ar":"short Egyptian Arabic meaning","ex":["2 natural everyday American example sentences"],"work":"one sentence in Egyptian Arabic: when and where in daily life you would say it (add a work note only if it is naturally a work word)","reg":"formal|neutral|casual|slang","colloc":["2-4 common word combinations"],"ask":"one example of how to say it in a real everyday situation"}';
+const TOPICS = ['family and home', 'friends and social plans', 'shopping and prices', 'food, cooking and restaurants', 'travel and transport', 'health and the doctor', 'weather and seasons', 'hobbies and free time', 'phone, apps and the internet', 'neighbors and the city', 'feelings and opinions', 'school and learning'];
+const kindOf = w => ['word', 'phrasal', 'idiom', 'phrase'].includes(w.kind) ? w.kind : (/\s/.test(String(w.w || '').trim()) ? 'phrase' : 'word');
+const KIND_AR = { word: 'كلمة', phrasal: 'Phrasal verb', idiom: 'تعبير', phrase: 'عبارة' };
+const isPhr = w => kindOf(w) !== 'word';
 
 // ---------- Gemini TTS ----------
 const TTS = ['gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts'];
@@ -114,7 +118,7 @@ async function toWav16(blob) {
 }
 function b64(buf) { const u = new Uint8Array(buf); let s = ''; for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode.apply(null, u.subarray(i, i + 8192)); return btoa(s); }
 async function assessGemini(wav, ref) {
-  const sys = 'You are a kind, honest English pronunciation coach for an Egyptian Arabic speaker who works in customer service with Americans. You hear a recording of the learner reading a sentence. First transcribe EXACTLY what you hear, literally, even if it differs from the target sentence. Do not auto-correct. Then compare with the target. Common Egyptian-speaker issues: th (as t/s/z/d), v (as f/b), p (as b), short/long vowels, final consonants, word stress. Never invent problems you cannot hear. If the audio is silent or unclear, set level to "unclear". Write all tips in Egyptian Arabic colloquial; keep English words in English. Return only JSON.';
+  const sys = 'You are a kind, honest English pronunciation coach for an Egyptian Arabic speaker who who wants clear everyday American English. You hear a recording of the learner reading a sentence. First transcribe EXACTLY what you hear, literally, even if it differs from the target sentence. Do not auto-correct. Then compare with the target. Common Egyptian-speaker issues: th (as t/s/z/d), v (as f/b), p (as b), short/long vowels, final consonants, word stress. Never invent problems you cannot hear. If the audio is silent or unclear, set level to "unclear". Write all tips in Egyptian Arabic colloquial; keep English words in English. Return only JSON.';
   const q = 'Target ' + (ref.trim().split(/\s+/).length === 1 ? 'WORD (single word; judge only this word)' : 'sentence') + ': "' + ref + '"\nReturn JSON: {"heard": string (literal transcript), "correct": true if a native American listener would clearly understand it as the target (boolean), "level": "great"|"good"|"needs_work"|"unclear", "missed": [words from target not said or clearly wrong], "focus": [{"word": string, "sound": string like "th" or "v" or "" , "tip": short Egyptian Arabic tip on how to make the sound}], "summary": one short Egyptian Arabic sentence}. At most 4 focus items.';
   const r = await gemini(q, sys, b64(wav)); r.single = ref.trim().split(/\s+/).length === 1; return r;
 }
@@ -191,29 +195,43 @@ const streak = () => { let n = 0; for (let i = 0; ; i++) { const d = S.days[addD
 const TABS = [['today', 'اليوم'], ['lib', 'المكتبة'], ['rev', 'مراجعة'], ['story', 'قصة'], ['me', 'الإعدادات']];
 function nav() { $('#tabs').innerHTML = TABS.map(([k, n]) => `<button data-tab="${k}" class="${S.tab === k ? 'on' : ''}">${n}</button>`).join(''); }
 function wordCard(w, full) {
-  return `<div class="wcard"><div class="wh"><div>${L(w.w)} <span class="mut">${esc(w.pos || '')}</span></div><div class="ar">${esc(w.ar || (w.enriched === false ? 'لسه من غير شرح' : ''))}</div></div>
-  ${full ? `<div class="wb">${(w.ex || []).map(e => `<div class="ex">${L(e)}</div>`).join('')}${w.ask ? `<div class="mut">إزاي تقولها:</div><div class="ex">${L(w.ask)}</div>` : ''}${w.work ? `<div class="note">💼 ${esc(w.work)}${w.reg ? ' (' + esc({ formal: 'رسمي', neutral: 'عادي', casual: 'غير رسمي', slang: 'عامية' }[w.reg] || w.reg) + ')' : ''}</div>` : ''}${(w.colloc || []).length ? `<div class="mut">بتيجي مع:</div><div class="chipsx">${w.colloc.map(c => `<span>${L(c)}</span>`).join('')}</div>` : ''}${recBlock('', w.w)}<button class="btn del small" data-act="delw" data-id="${w.id}">امسح</button></div>` : ''}</div>`;
+  return `<div class="wcard"><div class="wh"><div>${L(w.w)} <span class="kd">${KIND_AR[kindOf(w)]}</span>${kindOf(w) === 'word' ? ` <span class="mut">${esc(w.pos || '')}</span>` : ''}</div><div class="ar">${esc(w.ar || (w.enriched === false ? 'لسه من غير شرح' : ''))}</div></div>
+  ${full ? `<div class="wb">${(w.ex || []).map(e => `<div class="ex">${L(e)}</div>`).join('')}${w.ask ? `<div class="mut">إزاي تقولها:</div><div class="ex">${L(w.ask)}</div>` : ''}${w.work ? `<div class="note">💡 ${esc(w.work)}${w.reg ? ' (' + esc({ formal: 'رسمي', neutral: 'عادي', casual: 'غير رسمي', slang: 'عامية' }[w.reg] || w.reg) + ')' : ''}</div>` : ''}${(w.colloc || []).length ? `<div class="mut">بتيجي مع:</div><div class="chipsx">${w.colloc.map(c => `<span>${L(c)}</span>`).join('')}</div>` : ''}${recBlock('', w.w)}<button class="btn del small" data-act="delw" data-id="${w.id}">امسح</button></div>` : ''}</div>`;
+}
+function sentCard(s, del) {
+  return `<div class="sent"><div class="ex">${L(s.t)}</div><div class="ar">${esc(s.ar)}</div>${recBlock('', s.t)}${del ? `<button class="btn del small" data-act="dels" data-id="${s.id}">امسح</button>` : ''}</div>`;
 }
 function vToday() {
   const tw = todayWords(), ts = todaySents(), dn = due().length;
-  return `<div class="card"><h2>النهاردة</h2><div class="stats"><div><b>${S.words.length}</b><small>كلمة</small></div><div><b>${dn}</b><small>للمراجعة</small></div><div><b>${streak()}</b><small>يوم ورا بعض</small></div></div></div>
-  <div class="card"><h2>كلمات وجمل اليوم</h2><div class="mut">هيجيبلك 5 كلمات جديدة و5 جمل بتستخدمها في الشغل والحياة، ومش هيكرر اللي في مكتبتك.</div><button class="btn" data-act="gen" ${ui.busy ? 'disabled' : ''}>${ui.busy === 'gen' ? 'بجهز...' : 'هات كلمات وجمل النهاردة'}</button><div class="note" id="genMsg" ${ui.msg ? '' : 'hidden'}>${esc(ui.msg)}</div></div>
-  ${tw.length ? `<div class="card"><h2>كلمات اليوم (${tw.length})</h2>${tw.map(w => `<div class="it" data-act="open" data-id="${w.id}">${ui.open === w.id ? wordCard(w, true) : wordCard(w, false)}</div>`).join('')}</div>` : ''}
-  ${ts.length ? `<div class="card"><h2>جمل اليوم (${ts.length})</h2>${ts.map(s => `<div class="sent"><div class="ex">${L(s.t)}</div><div class="ar">${esc(s.ar)}</div>${recBlock('', s.t)}</div>`).join('')}</div>` : ''}
-  <div class="card"><h2>ضيف كلمة</h2><form id="addForm"><input name="w" placeholder="كلمة أو جملة بالإنجليزي" dir="ltr" autocomplete="off"><button class="btn sec">ضيف وهات الشرح</button></form><div class="mut" id="addMsg"></div></div>`;
+  const twW = tw.filter(w => !isPhr(w)), twP = tw.filter(isPhr);
+  const f = ui.fresh;
+  return `<div class="card"><h2>النهاردة</h2><div class="stats"><div><b>${S.words.filter(w => !isPhr(w)).length}</b><small>كلمة</small></div><div><b>${S.words.filter(isPhr).length}</b><small>عبارة</small></div><div><b>${S.sents.length}</b><small>جملة</small></div><div><b>${dn}</b><small>للمراجعة</small></div><div><b>${streak()}</b><small>يوم ورا بعض</small></div></div></div>
+  <div class="card"><h2>كلمات وعبارات وجمل اليوم</h2><div class="mut">كل يوم 5 عناصر (كلمات وphrasal verbs وتعبيرات) و5 جمل، من مواضيع الحياة اليومية: بيت، أكل، سفر، تسوق، صحة، أصحاب. وكلهم بيتحفظوا في المكتبة تلقائي، ومش هيكرر اللي عندك.</div><button class="btn" data-act="gen" ${ui.busy ? 'disabled' : ''}>${ui.busy === 'gen' ? 'بجهز...' : 'هات كلمات وجمل النهاردة'}</button><div class="note" id="genMsg" ${ui.msg ? '' : 'hidden'}>${esc(ui.msg)}</div>
+  ${f ? `<div class="note ok">✓ اتحفظ في المكتبة: ${f.w} كلمة، ${f.p} عبارة، ${f.s} جملة.<div class="row2"><button class="btn sec small" data-act="tolib" data-id="all">افتح المكتبة</button></div></div>` : ''}</div>
+  ${twW.length ? `<div class="card"><h2>كلمات اليوم (${twW.length})</h2><div class="mut">✓ محفوظة في المكتبة › كلمات</div>${twW.map(w => `<div class="it" data-act="open" data-id="${w.id}">${ui.open === w.id ? wordCard(w, true) : wordCard(w, false)}</div>`).join('')}</div>` : ''}
+  ${twP.length ? `<div class="card"><h2>عبارات اليوم (${twP.length})</h2><div class="mut">✓ محفوظة في المكتبة › عبارات و phrasal verbs</div>${twP.map(w => `<div class="it" data-act="open" data-id="${w.id}">${ui.open === w.id ? wordCard(w, true) : wordCard(w, false)}</div>`).join('')}</div>` : ''}
+  ${ts.length ? `<div class="card"><h2>جمل اليوم (${ts.length})</h2><div class="mut">✓ محفوظة في المكتبة › جمل</div>${ts.map(s => sentCard(s, false)).join('')}<button class="btn sec small" data-act="tolib" data-id="sents">شوف كل الجمل في المكتبة</button></div>` : ''}
+  <div class="card"><h2>ضيف كلمة أو عبارة أو جملة</h2><form id="addForm"><input name="w" placeholder="كلمة أو عبارة أو جملة بالإنجليزي" dir="ltr" autocomplete="off"><button class="btn sec">ضيف وهات الشرح</button></form><div class="mut" id="addMsg"></div></div>`;
 }
 function vLib() {
-  const q = ui.filter.toLowerCase(), list = S.words.filter(w => !q || (w.w + ' ' + (w.ar || '')).toLowerCase().includes(q)).slice().reverse();
+  const q = ui.filter.toLowerCase(), m = x => !q || x.toLowerCase().includes(q);
+  const W = S.words.filter(w => !isPhr(w) && m(w.w + ' ' + (w.ar || ''))).slice().reverse();
+  const P = S.words.filter(w => isPhr(w) && m(w.w + ' ' + (w.ar || ''))).slice().reverse();
+  const T = S.sents.filter(s => m(s.t + ' ' + (s.ar || ''))).slice().reverse();
   const raw = S.words.filter(w => !w.ar).length;
-  return `<div class="card"><h2>المكتبة (${S.words.length} كلمة، ${S.sents.length} جملة)</h2><input id="q" placeholder="دور في كلماتك" value="${esc(ui.filter)}">${raw ? `<div class="note">${raw} كلمة من غير شرح. <button class="btn small" data-act="enrich">اشرحهم</button><div id="enMsg" class="mut"></div></div>` : ''}</div>
-  <div class="card"><h2>الكلمات</h2>${list.length ? list.map(w => `<div class="it" data-act="open" data-id="${w.id}">${ui.open === w.id ? wordCard(w, true) : wordCard(w, false)}</div>`).join('') : '<div class="mut">فاضية. ضيف من تبويب اليوم أو استورد كلماتك القديمة من الإعدادات.</div>'}</div>
-  ${S.sents.length ? `<div class="card"><h2>الجمل</h2>${S.sents.slice().reverse().slice(0, 60).map(s => `<div class="sent"><div class="ex">${L(s.t)}</div><div class="ar">${esc(s.ar)}</div></div>`).join('')}</div>` : ''}`;
+  const cnt = { all: S.words.length + S.sents.length, words: S.words.filter(w => !isPhr(w)).length, phr: S.words.filter(isPhr).length, sents: S.sents.length };
+  const lt = ui.lt || 'all';
+  const wl = l => l.length ? l.map(w => `<div class="it" data-act="open" data-id="${w.id}">${ui.open === w.id ? wordCard(w, true) : wordCard(w, false)}${w.added === today() ? '<span class="nw">جديد النهاردة</span>' : ''}</div>`).join('') : '<div class="mut">مفيش حاجة هنا لسه.</div>';
+  return `<div class="card"><h2>المكتبة</h2><div class="seg" id="ltSeg">${[['all', 'الكل'], ['words', 'كلمات'], ['phr', 'عبارات'], ['sents', 'جمل']].map(([k, n]) => `<button data-act="lt" data-id="${k}" class="${lt === k ? 'on' : ''}">${n}<small>${cnt[k]}</small></button>`).join('')}</div><input id="q" placeholder="دور في المكتبة" value="${esc(ui.filter)}">${raw ? `<div class="note">${raw} عنصر من غير شرح. <button class="btn small" data-act="enrich">اشرحهم</button><div id="enMsg" class="mut"></div></div>` : ''}</div>
+  ${lt === 'all' || lt === 'words' ? `<div class="card" id="lw"><h2>الكلمات (${W.length})</h2>${wl(W)}</div>` : ''}
+  ${lt === 'all' || lt === 'phr' ? `<div class="card" id="lp"><h2>العبارات و Phrasal verbs (${P.length})</h2>${wl(P)}</div>` : ''}
+  ${lt === 'all' || lt === 'sents' ? `<div class="card" id="ls"><h2>الجمل (${T.length})</h2>${T.length ? T.map(s => sentCard(s, true) + (s.added === today() ? '<span class="nw">جديد النهاردة</span>' : '')).join('') : '<div class="mut">مفيش جمل لسه. جمل اليوم بتتحفظ هنا تلقائي.</div>'}</div>` : ''}`;
 }
 function vRev() {
   const d = due();
   if (!d.length) return `<div class="card"><h2>المراجعة</h2><div class="mut">مفيش كلمات مستحقة دلوقتي. ${S.words.length ? 'كلماتك راجعة في ميعادها.' : 'ضيف كلمات الأول.'}</div></div>`;
   const w = d[0];
-  return `<div class="card"><h2>مراجعة (${d.length} باقي)</h2><div class="rv"><div class="big">${L(w.w)}</div><button class="btn sec small" data-act="say" data-t="${esc(w.w)}">🔊</button><div class="mut say"></div>${S.peek && ui.review !== w.id ? `<div class="ar">${esc(w.ar || '')}</div>` : ''}${ui.review === w.id ? `<div class="ar">${esc(w.ar || '')}</div>${(w.ex || []).map(e => `<div class="ex">${L(e)}</div>`).join('')}${w.work ? `<div class="note">💼 ${esc(w.work)}</div>` : ''}<div class="row2"><button class="btn del" data-act="rate" data-id="${w.id}" data-v="0">نسيتها</button><button class="btn" data-act="rate" data-id="${w.id}" data-v="1">فاكرها</button></div>` : `<div class="mut">فكر في معناها وإزاي تستخدمها، وبعدين:</div><button class="btn sec" data-act="show" data-id="${w.id}">اظهر الإجابة</button>`}</div><label class="peek"><input type="checkbox" data-act="peek" ${S.peek ? 'checked' : ''}> اظهر المعنى قبل ما أتختبر</label></div>`;
+  return `<div class="card"><h2>مراجعة (${d.length} باقي)</h2><div class="rv"><div class="big">${L(w.w)}</div><button class="btn sec small" data-act="say" data-t="${esc(w.w)}">🔊</button><div class="mut say"></div>${S.peek && ui.review !== w.id ? `<div class="ar">${esc(w.ar || '')}</div>` : ''}${ui.review === w.id ? `<div class="ar">${esc(w.ar || '')}</div>${(w.ex || []).map(e => `<div class="ex">${L(e)}</div>`).join('')}${w.work ? `<div class="note">💡 ${esc(w.work)}</div>` : ''}<div class="row2"><button class="btn del" data-act="rate" data-id="${w.id}" data-v="0">نسيتها</button><button class="btn" data-act="rate" data-id="${w.id}" data-v="1">فاكرها</button></div>` : `<div class="mut">فكر في معناها وإزاي تستخدمها، وبعدين:</div><button class="btn sec" data-act="show" data-id="${w.id}">اظهر الإجابة</button>`}</div><label class="peek"><input type="checkbox" data-act="peek" ${S.peek ? 'checked' : ''}> اظهر المعنى قبل ما أتختبر</label></div>`;
 }
 function vStory() {
   const tw = todayWords().length;
@@ -245,15 +263,19 @@ async function genDaily() {
   ui.busy = 'gen'; ui.msg = ''; render();
   try {
     const have = S.words.map(w => w.w).slice(-150).join(', ');
-    const r = await gemini(`Give me 5 NEW English words or short phrases (a mix of useful vocabulary, phrasal verbs, and one American idiom) for a customer service agent speaking with American callers. Avoid these words I already know: ${have || 'none'}.\nAlso give 5 NEW everyday sentences I can use at work or in daily life (not copies of the examples).\nReply with JSON {"words":[${WORD_SHAPE}],"sents":[{"t":"sentence","ar":"Egyptian Arabic meaning"}]}`, SYS);
+    const haveS = S.sents.map(s => s.t).slice(-30).join(' | ');
+    const tp = TOPICS.slice().sort(() => Math.random() - .5).slice(0, 5);
+    const r = await gemini(`Give me 5 NEW English items for everyday American life: exactly 2 single words (useful, not too rare), 2 phrasal verbs or common compound phrases (like "run out of", "figure out", "pick up", "make sense"), and 1 common American expression or idiom. Set "kind" for each: word, phrasal, phrase or idiom. Spread them over different everyday topics, for example: ${tp.join('; ')}. Daily-life vocabulary only: do NOT use call center, customer service, or office words (at most none). Avoid these items I already know: ${have || 'none'}.\nAlso give 5 NEW natural sentences a person would really say in daily life (one for each of these topics: ${tp.join('; ')}), B1 level, not copies of anything below. Avoid sentences like: ${haveS || 'none'}.\nReply with JSON {"words":[${WORD_SHAPE}],"sents":[{"t":"sentence","ar":"Egyptian Arabic meaning"}]}`, SYS);
+    const b = { w: S.words.length, p: 0, s: S.sents.length }; b.p = S.words.filter(isPhr).length; const bw = S.words.filter(w => !isPhr(w)).length;
     (r.words || []).slice(0, 5).forEach(w => addWord(w)); (r.sents || []).slice(0, 5).forEach(s => addSent(s.t, s.ar)); save();
+    ui.fresh = { w: S.words.filter(w => !isPhr(w)).length - bw, p: S.words.filter(isPhr).length - b.p, s: S.sents.length - b.s };
     ui.msg = 'اتضافوا للمكتبة. دوس على الكلمة تشوف الشرح.';
   } catch (e) { ui.msg = aiErr(e); }
   ui.busy = ''; render();
 }
 async function enrichOne(w) {
   const r = await gemini(`Explain this English item for me: "${w.w}". If it is a full sentence, put it in w unchanged and explain the key phrase. Reply with JSON ${WORD_SHAPE}`, SYS);
-  Object.assign(w, { pos: r.pos, ar: r.ar, ex: r.ex || [], work: r.work, reg: r.reg, colloc: r.colloc || [], ask: r.ask, enriched: true });
+  Object.assign(w, { kind: r.kind, pos: r.pos, ar: r.ar, ex: r.ex || [], work: r.work, reg: r.reg, colloc: r.colloc || [], ask: r.ask, enriched: true });
 }
 async function enrichAll(msgEl) {
   const todo = S.words.filter(w => !w.ar).slice(0, 12);
@@ -294,6 +316,9 @@ document.addEventListener('click', async e => {
   if (t.id === 'bk') { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(S)], { type: 'application/json' })); a.download = 'english-backup-' + today() + '.json'; a.click(); return; }
   const act = t.dataset.act;
   if (act === 'gen') return genDaily();
+  if (act === 'lt') { ui.lt = t.dataset.id; render(); window.scrollTo(0, 0); return; }
+  if (act === 'tolib') { S.tab = 'lib'; ui.lt = t.dataset.id === 'sents' ? 'sents' : 'all'; save(); render(); window.scrollTo(0, 0); return; }
+  if (act === 'dels') { e.stopPropagation(); if (t.dataset.sure) { S.sents = S.sents.filter(x => x.id !== t.dataset.id); save(); render(); } else { t.dataset.sure = 1; t.textContent = 'أكيد؟ دوس تاني'; } return; }
   if (act === 'peek') { S.peek = t.checked; save(); render(); return; }
   if (act === 'story') return makeStory();
   if (act === 'say') { const b = t.closest('.recbox,.rv'); let el = b && b.querySelector('.say'); if (el && !el.id) el.id = 'sy' + uid(); return speak(t.dataset.t, el && el.id); }
