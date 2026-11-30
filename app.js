@@ -5,14 +5,14 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const today = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
 const uid = () => Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4);
-const defaults = () => ({ words: [], sents: [], days: {}, weak: {}, tab: 'today' });
+const defaults = () => ({ words: [], sents: [], days: {}, weak: {}, bank: {}, tab: 'today' });
 let S; try { S = Object.assign(defaults(), JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { S = defaults(); }
 const save = () => localStorage.setItem(KEY, JSON.stringify(S));
 const gkey = () => localStorage.getItem(GK) || '';
 const akey = () => localStorage.getItem(AK) || '';
 const aregion = () => localStorage.getItem(AR) || '';
 const L = s => `<bdi dir="ltr" class="en">${esc(s)}</bdi>`;
-let ui = { lt: 'all', fresh: null, busy: '', msg: '', story: null, cur: null, review: null, filter: '', open: null, last: null };
+let ui = { bt: 'all', bl: 'all', bn: false, lt: 'all', fresh: null, busy: '', msg: '', story: null, cur: null, review: null, filter: '', open: null, last: null };
 
 // ---------- Gemini text ----------
 const MODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'];
@@ -192,7 +192,7 @@ const due = () => S.words.filter(w => w.due <= today());
 const streak = () => { let n = 0; for (let i = 0; ; i++) { const d = S.days[addDays(-i)]; if (d && (d.words.length || d.sents.length)) n++; else if (i === 0) continue; else break; } return n; };
 
 // ---------- views ----------
-const TABS = [['today', 'اليوم'], ['lib', 'المكتبة'], ['rev', 'مراجعة'], ['story', 'قصة'], ['me', 'الإعدادات']];
+const TABS = [['today', 'اليوم'], ['lib', 'المكتبة'], ['bank', 'جمل'], ['rev', 'مراجعة'], ['story', 'قصة'], ['me', 'الإعدادات']];
 function nav() { $('#tabs').innerHTML = TABS.map(([k, n]) => `<button data-tab="${k}" class="${S.tab === k ? 'on' : ''}">${n}</button>`).join(''); }
 function wordCard(w, full) {
   return `<div class="wcard"><div class="wh"><div>${L(w.w)} <span class="kd">${KIND_AR[kindOf(w)]}</span>${kindOf(w) === 'word' ? ` <span class="mut">${esc(w.pos || '')}</span>` : ''}</div><div class="ar">${esc(w.ar || (w.enriched === false ? 'لسه من غير شرح' : ''))}</div></div>
@@ -253,9 +253,26 @@ function vMe() {
   ${weak.length ? `<div class="card"><h2>الأصوات اللي بتغلط فيها</h2><div class="mut">من تسجيلاتك، الأكتر تكرارا:</div><div class="chipsx">${weak.map(([p, x]) => `<span>${L(p)} × ${x.n}</span>`).join('')}</div></div>` : ''}
   <div class="card"><h2>نسخة احتياطية</h2><div class="row2"><button class="btn sec small" id="bk">حمّل نسخة</button><label class="btn sec small" style="text-align:center">استرجع<input type="file" id="rs" accept=".json" hidden></label></div><div class="mut">خد نسخة كل فترة واحفظها في Google Drive.</div></div>`;
 }
+
+// ---------- sentence bank (static, bundled) ----------
+const LV = ['سهل', 'متوسط', 'متقدم'];
+function bankAll() { const r = []; (window.BANK || []).forEach(t => t.s.forEach((x, i) => { const n = t.s.length; r.push({ id: t.id + '-' + (i + 1), tp: t.id, en: x[0], ar: x[1], lv: i < n * .4 ? 0 : i < n * .8 ? 1 : 2 }); })); return r; }
+function vBank() {
+  const all = bankAll(), done = id => S.bank && S.bank[id], tot = all.length, dn = all.filter(x => done(x.id)).length;
+  const pc = tot ? Math.round(dn * 100 / tot) : 0;
+  const tops = window.BANK || [];
+  let list = all.filter(x => (ui.bt === 'all' || x.tp === ui.bt) && (ui.bl === 'all' || x.lv === +ui.bl) && (!ui.bn || !done(x.id)));
+  const total = list.length; list = list.slice(0, 60);
+  const tc = t => { const a = all.filter(x => x.tp === t.id); return a.filter(x => done(x.id)).length + '/' + a.length; };
+  return `<div class="card"><h2>${tot} جملة للحياة اليومية</h2><div class="mut">جمل جاهزة جوه التطبيق، من غير إنترنت ولا مفتاح. اسمعها، سجل صوتك، وعلّم اللي حفظتها.</div>
+  <div class="prog"><div style="width:${pc}%"></div></div><div class="mut">اتعلمت ${dn} من ${tot} (${pc}%)</div>
+  <div class="mut" style="margin-top:8px">الموضوع</div><div class="seg">${[{ id: 'all', n: 'الكل' }].concat(tops).map(t => `<button data-act="bt" data-id="${t.id}" class="${ui.bt === t.id ? 'on' : ''}">${t.n}<small>${t.id === 'all' ? dn + '/' + tot : tc(t)}</small></button>`).join('')}</div>
+  <div class="mut" style="margin-top:8px">المستوى</div><div class="seg">${[['all', 'الكل']].concat(LV.map((n, i) => [String(i), n])).map(([k, n]) => `<button data-act="bl" data-id="${k}" class="${String(ui.bl) === k ? 'on' : ''}">${n}</button>`).join('')}<button data-act="bn" class="${ui.bn ? 'on' : ''}">اللي لسه معلّمتهاش</button></div></div>
+  <div class="card"><h2>الجمل (${total})</h2>${list.length ? list.map(x => `<div class="bs ${done(x.id) ? 'dn' : ''}"><div class="bt">${L(x.en)}</div><div class="ar">${esc(x.ar)}</div><div class="mut">${LV[x.lv]}</div>${recBlock('', x.en)}<div class="row2"><button class="btn small ${done(x.id) ? '' : 'sec'}" data-act="bdone" data-id="${x.id}">${done(x.id) ? '✓ اتعلمتها' : 'علّم إني اتعلمتها'}</button><button class="btn sec small" data-act="bsave" data-id="${x.id}">＋ المكتبة</button></div></div>`).join('') + (total > 60 ? `<div class="mut">بيظهر أول 60. اختار موضوع أو مستوى تاني عشان تشوف الباقي.</div>` : '') : '<div class="mut">مفيش جمل بالاختيار ده.</div>'}</div>`;
+}
 function render() {
   nav(); $('#hdrDate').textContent = today();
-  $('#app').innerHTML = { today: vToday, lib: vLib, rev: vRev, story: vStory, me: vMe }[S.tab]();
+  $('#app').innerHTML = { today: vToday, lib: vLib, bank: vBank, rev: vRev, story: vStory, me: vMe }[S.tab]();
 }
 
 // ---------- AI actions ----------
@@ -316,6 +333,11 @@ document.addEventListener('click', async e => {
   if (t.id === 'bk') { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(S)], { type: 'application/json' })); a.download = 'english-backup-' + today() + '.json'; a.click(); return; }
   const act = t.dataset.act;
   if (act === 'gen') return genDaily();
+  if (act === 'bt') { ui.bt = t.dataset.id; render(); window.scrollTo(0, 0); return; }
+  if (act === 'bl') { ui.bl = t.dataset.id; render(); window.scrollTo(0, 0); return; }
+  if (act === 'bn') { ui.bn = !ui.bn; render(); return; }
+  if (act === 'bdone') { S.bank = S.bank || {}; if (S.bank[t.dataset.id]) delete S.bank[t.dataset.id]; else S.bank[t.dataset.id] = 1; save(); const y = window.scrollY; render(); window.scrollTo(0, y); return; }
+  if (act === 'bsave') { const x = bankAll().find(z => z.id === t.dataset.id); if (x && !S.sents.some(s => s.t === x.en)) { S.sents.push({ id: uid(), t: x.en, ar: x.ar, added: today() }); save(); } t.textContent = '✓ في المكتبة'; return; }
   if (act === 'lt') { ui.lt = t.dataset.id; render(); window.scrollTo(0, 0); return; }
   if (act === 'tolib') { S.tab = 'lib'; ui.lt = t.dataset.id === 'sents' ? 'sents' : 'all'; save(); render(); window.scrollTo(0, 0); return; }
   if (act === 'dels') { e.stopPropagation(); if (t.dataset.sure) { S.sents = S.sents.filter(x => x.id !== t.dataset.id); save(); render(); } else { t.dataset.sure = 1; t.textContent = 'أكيد؟ دوس تاني'; } return; }
