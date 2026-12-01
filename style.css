@@ -152,3 +152,12 @@ textarea{resize:vertical}
 .pbar{height:6px;border-radius:6px;background:#0c1329;border:1px solid var(--line);margin-top:5px;overflow:hidden}
 .pbar div{height:100%;background:var(--ac)}
 .phase{font-size:12.5px;color:var(--ac2);font-weight:700;margin:14px 0 2px}
+
+.ctw{display:flex;flex-direction:column;gap:8px}
+.turn{max-width:90%;border-radius:16px;padding:10px 12px;border:1px solid var(--line);background:#0c1329}
+.turn.a{align-self:flex-start;border-color:#2dd4a755;background:#2dd4a710}
+.turn.b{align-self:flex-end;border-color:#38bdf855;background:#38bdf810}
+.turn .spk{font-size:11px;color:var(--mut);margin-bottom:3px}
+.turn .en{font-size:15.5px;font-weight:600;line-height:1.4}
+.turn .ar{font-size:13px;color:#cfe9ff;margin-top:3px}
+.turn .sayb{margin-top:6px;padding:5px 10px;font-size:12px}

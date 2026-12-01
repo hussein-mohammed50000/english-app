@@ -5,7 +5,7 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const today = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
 const uid = () => Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4);
-const defaults = () => ({ words: [], sents: [], days: {}, weak: {}, bank: {}, plan: {}, tab: 'plan' });
+const defaults = () => ({ words: [], sents: [], days: {}, weak: {}, bank: {}, plan: {}, conv: {}, tab: 'plan' });
 let S; try { S = Object.assign(defaults(), JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { S = defaults(); }
 const save = () => localStorage.setItem(KEY, JSON.stringify(S));
 const gkey = () => localStorage.getItem(GK) || '';
@@ -192,7 +192,7 @@ const due = () => S.words.filter(w => w.due <= today());
 const streak = () => { let n = 0; for (let i = 0; ; i++) { const d = S.days[addDays(-i)]; if (d && (d.words.length || d.sents.length)) n++; else if (i === 0) continue; else break; } return n; };
 
 // ---------- views ----------
-const TABS = [['plan', 'خطة'], ['today', 'اليوم'], ['bank', 'جمل'], ['lib', 'المكتبة'], ['rev', 'مراجعة'], ['story', 'قصة'], ['me', 'الإعدادات']];
+const TABS = [['plan', 'خطة'], ['today', 'اليوم'], ['bank', 'جمل'], ['conv', 'حوارات'], ['lib', 'مكتبة'], ['rev', 'مراجعة'], ['story', 'قصة'], ['me', 'إعدادات']];
 function nav() { $('#tabs').innerHTML = TABS.map(([k, n]) => `<button data-tab="${k}" class="${S.tab === k ? 'on' : ''}">${n}</button>`).join(''); }
 function wordCard(w, full) {
   return `<div class="wcard"><div class="wh"><div>${L(w.w)} <span class="kd">${KIND_AR[kindOf(w)]}</span>${kindOf(w) === 'word' ? ` <span class="mut">${esc(w.pos || '')}</span>` : ''}</div><div class="ar">${esc(w.ar || (w.enriched === false ? 'لسه من غير شرح' : ''))}</div></div>
@@ -278,7 +278,7 @@ function vBank() {
   const opt = t => `<option value="${t.id}" ${ui.bt === t.id ? 'selected' : ''}>${t.n} (${bTopicDone(t.id)}/${t.c})</option>`;
   const tb = t => `<button data-act="bt" data-id="${t.id}" class="${ui.bt === t.id ? 'on' : ''}">${t.n}<small>${bTopicDone(t.id)}/${t.c}</small></button>`;
   const life = bIdx().filter(t => !t.g), gram = bIdx().filter(t => t.g === 1), dlg = bIdx().filter(t => t.g === 2);
-  return (ui.set && ui.set.length ? `<div class="card" style="border-color:#2dd4a755"><h2>${esc(ui.sname || 'خطوة')}</h2><div class="mut">${ui.set.length} موضوع · ${total} جملة في الخطوة. علّم على اللي حفظته، والخطة هتتقدم لوحدها.</div><div class="row2"><button class="btn sec small" data-act="pback">↩ الخطة</button><button class="btn sec small" data-act="pall">كل المواضيع</button></div></div>` : '') + `<div class="card"><h2>${tot} جملة إنجليزي</h2><div class="mut">جمل جاهزة جوه التطبيق، من غير مفتاح. كل موضوع بيتحمل لما تفتحه وبعدها بيشتغل أوفلاين. اسمعها، سجل صوتك، وعلّم اللي حفظتها.</div>
+  return (ui.set && ui.set.length ? `<div class="card" style="border-color:#2dd4a755"><h2>${esc(ui.sname || 'خطوة')}</h2><div class="mut">${ui.set.length} موضوع · ${total} جملة في الخطوة. علّم على اللي حفظته، والخطة هتتقدم لوحدها.</div><div class="row2"><button class="btn sec small" data-act="pback">→ الخطة</button><button class="btn sec small" data-act="pall">كل المواضيع</button></div></div>` : '') + `<div class="card"><h2>${tot} جملة إنجليزي</h2><div class="mut">جمل جاهزة جوه التطبيق، من غير مفتاح. كل موضوع بيتحمل لما تفتحه وبعدها بيشتغل أوفلاين. اسمعها، سجل صوتك، وعلّم اللي حفظتها.</div>
   <div class="prog"><div style="width:${pc}%"></div></div><div class="mut">اتعلمت ${dn} من ${tot} (${pc}%)</div>
   <div class="mut" style="margin-top:8px">الموضوع</div><select id="bsel" class="sel"><option value="all" ${ui.bt === 'all' ? 'selected' : ''}>كل المواضيع (${dn}/${tot})</option><optgroup label="حياة يومية (${life.length})">${life.map(opt).join('')}</optgroup><optgroup label="قواعد وتراكيب (${gram.length})">${gram.map(opt).join('')}</optgroup><optgroup label="حوارات قصيرة (${dlg.length})">${dlg.map(opt).join('')}</optgroup></select>
   <div class="mut" style="margin-top:8px">المستوى</div><div class="seg">${[['all', 'الكل']].concat(LV.map((n, i) => [String(i), n])).map(([k, n]) => `<button data-act="bl" data-id="${k}" class="${String(ui.bl) === k ? 'on' : ''}">${n}</button>`).join('')}<button data-act="bn" class="${ui.bn ? 'on' : ''}">اللي لسه معلّمتهاش</button></div></div>
@@ -334,11 +334,12 @@ function vPlan() {
   const tot = bTotal(), dn = bDone(), pc = tot ? Math.round(dn * 100 / tot) : 0;
   const x = pInfo(cur), s = PLAN[cur];
   const isDone = i => { const q = pInfo(i); return q.tot > 0 && q.dn >= q.tot; };
+  const cFor = i => cIdx().find(x => x.s === i);
   let h = '', ph = -1;
   for (let i = 0; i < PLAN.length; i++) {
     if (PLAN[i].ph !== ph) { ph = PLAN[i].ph; h += '<div class="phase">' + PH[ph] + '</div>'; }
     const q = pInfo(i), dn1 = isDone(i), now = i === cur;
-    h += '<div class="pstep ' + (dn1 ? 'done' : now ? 'now' : '') + '" data-act="pstep" data-id="' + i + '"><div class="pnum">' + (dn1 ? '✓' : i + 1) + '</div><div class="pbody"><div class="pname">' + esc(PLAN[i].n) + '</div><div class="pmeta">' + q.dn + '/' + q.tot + ' جملة' + (dn1 ? ' · خلصتها' : now ? ' · إنت هنا' : q.dn ? ' · بدأتها' : '') + '</div><div class="pbar"><div style="width:' + q.pc + '%"></div></div></div></div>';
+    h += '<div class="pstep ' + (dn1 ? 'done' : now ? 'now' : '') + '" data-act="pstep" data-id="' + i + '"><div class="pnum">' + (dn1 ? '✓' : i + 1) + '</div><div class="pbody"><div class="pname">' + esc(PLAN[i].n) + '</div><div class="pmeta">' + q.dn + '/' + q.tot + ' جملة' + (dn1 ? ' · خلصتها' : now ? ' · إنت هنا' : q.dn ? ' · بدأتها' : '') + (cFor(i) ? ' · فيه حوار' : '') + '</div><div class="pbar"><div style="width:' + q.pc + '%"></div></div></div></div>';
   }
   return '<div class="card"><h2>خطتك</h2><div class="mut">الخطة ترتيب مقترح للجمل: كل خطوة فيها مواضيع مترابطة. ذاكر جمل الخطوة، علّم على اللي حفظته، ولما تخلصها الخطة توديك للي بعدها لوحدها.</div>'
     + '<div class="prog"><div style="width:' + pc + '%"></div></div><div class="mut">اتعلمت ' + dn + ' من ' + tot + ' جملة (' + pc + '%)</div>'
@@ -346,15 +347,47 @@ function vPlan() {
     + '<div class="mut">' + esc(s.d) + '</div>'
     + '<div class="mut">فاضل في الخطوة دي ' + Math.max(0, x.tot - x.dn) + ' جملة.</div>'
     + '<button class="btn" data-act="pstep" data-id="' + cur + '">' + (dn ? 'كمّل من هنا' : 'ابدأ من هنا') + ' ←</button>'
+    + (cFor(cur) ? '<button class="btn sec" data-act="cvopen" data-id="' + cFor(cur).id + '">حوار الخطوة: ' + esc(cFor(cur).n) + '</button>' : '')
     + (cur + 1 < PLAN.length ? '<button class="btn sec" data-act="pnext">الخطوة اللي بعدها</button>' : '')
     + '<div class="mut" style="margin-top:8px">الخطة اقتراح مش إلزام. تقدر تفتح أي موضوع من تبويب «جمل» في أي وقت، وتقدمك محفوظ على موبايلك.</div></div>'
     + '<div class="card"><h2>الخطوات (' + PLAN.length + ')</h2>' + h + '</div>';
 }
 
+// ---------- conversations (حوارات) ----------
+const cIdx = () => window.CONVIDX || [];
+const cTried = new Set();
+const cDone = id => (S.conv || {})[id];
+function cLoad(id) {
+  if ((window.CONVD || {})[id]) return Promise.resolve(true);
+  if (cTried.has(id)) return Promise.resolve(false);
+  cTried.add(id);
+  return new Promise(res => { const s = document.createElement('script'); s.src = 'conv/' + id + '.js'; s.onload = () => res(!!(window.CONVD || {})[id]); s.onerror = () => res(false); document.head.appendChild(s); });
+}
+function cOpen(id) { S.tab = 'conv'; ui.cv = id; save(); cLoad(id).then(render); render(); window.scrollTo(0, 0); }
+function vConvOne(id) {
+  const list = cIdx(), it = list.find(x => x.id === id), d = (window.CONVD || {})[id];
+  if (!d) { cLoad(id).then(ok => { if (ok) render(); }); return '<div class="card"><div class="mut">بحمّل الحوار...</div></div>'; }
+  const done = cDone(id), st = it && PLAN[it.s] ? PLAN[it.s].n : '';
+  const turns = d.t.map(x => '<div class="turn ' + (x[0] === 'A' ? 'a' : 'b') + '"><div class="spk">' + esc(x[0] === 'A' ? d.a : d.b) + '</div><div class="en">' + L(x[1]) + '</div><div class="ar">' + esc(x[2]) + '</div><button class="btn sec small sayb" data-act="say" data-t="' + esc(x[1]) + '">🔊 اسمع</button></div>').join('');
+  return '<div class="card"><div class="row2"><button class="btn sec small" data-act="cvback">→ كل الحوارات</button></div><h2>' + esc(d.n) + '</h2><div class="mut">' + (st ? 'خطوة: ' + esc(st) + ' · ' : '') + LV[d.lv] + ' · ' + d.t.length + ' تبادل بين ' + esc(d.a) + ' و' + esc(d.b) + '</div><div class="mut">دوس على «اسمع» تسمع الجملة. اقروا الحوار مع بعض أو مع نفسك بصوت عالي.</div><button class="btn ' + (done ? 'sec' : '') + '" data-act="cvdone" data-id="' + id + '">' + (done ? '✓ خلصت الحوار ده' : 'علّم إني خلصت الحوار') + '</button></div><div class="card ctw">' + turns + '</div>';
+}
+function vConv() {
+  if (ui.cv) return vConvOne(ui.cv);
+  const list = cIdx();
+  const doneN = list.filter(x => cDone(x.id)).length;
+  const pc = list.length ? Math.round(doneN * 100 / list.length) : 0;
+  const rows = list.map(x => {
+    const st = PLAN[x.s] ? 'خطوة ' + (x.s + 1) + ': ' + PLAN[x.s].n : '';
+    const dn = cDone(x.id);
+    return '<div class="pstep ' + (dn ? 'done' : '') + '" data-act="cvopen" data-id="' + x.id + '"><div class="pnum">' + (dn ? '✓' : (x.s + 1)) + '</div><div class="pbody"><div class="pname">' + esc(x.n) + '</div><div class="pmeta">' + esc(st) + ' · ' + x.c + ' تبادل · ' + LV[x.lv] + '</div></div></div>';
+  }).join('');
+  return '<div class="card"><h2>حوارات كاملة</h2><div class="mut">حوار بين اتنين في كل موضوع: من أول «إزيك» لحد آخر الكلام. كل حوار مربوط بخطوة في الخطة، وبيتقّس من المبتدئ للمتقدم. اقروا بصوت عالي، واسمع أي جملة تحبها.</div><div class="prog"><div style="width:' + pc + '%"></div></div><div class="mut">خلصت ' + doneN + ' من ' + list.length + ' حوار</div></div><div class="card"><h2>الحوارات (' + list.length + ')</h2>' + (rows || '<div class="mut">مفيش حوارات لسه.</div>') + '</div>';
+}
+
 function render() {
   nav(); $('#hdrDate').textContent = today();
   if (S.tab === 'bank' && !ui.bload) { const need = bCurIds().filter(i => !window.BANKD[i] && !bTried.has(i)); if (need.length) setTimeout(bShow, 0); }
-  $('#app').innerHTML = { plan: vPlan, today: vToday, lib: vLib, bank: vBank, rev: vRev, story: vStory, me: vMe }[S.tab]() || vPlan();
+  $('#app').innerHTML = { plan: vPlan, today: vToday, lib: vLib, bank: vBank, conv: vConv, rev: vRev, story: vStory, me: vMe }[S.tab]() || vPlan();
 }
 
 // ---------- AI actions ----------
@@ -415,6 +448,9 @@ document.addEventListener('click', async e => {
   if (t.id === 'bk') { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(S)], { type: 'application/json' })); a.download = 'english-backup-' + today() + '.json'; a.click(); return; }
   const act = t.dataset.act;
   if (act === 'gen') return genDaily();
+  if (act === 'cvopen') { cOpen(t.dataset.id); return; }
+  if (act === 'cvback') { ui.cv = null; render(); window.scrollTo(0, 0); return; }
+  if (act === 'cvdone') { S.conv = S.conv || {}; if (S.conv[t.dataset.id]) delete S.conv[t.dataset.id]; else S.conv[t.dataset.id] = 1; save(); const y = window.scrollY; render(); window.scrollTo(0, y); return; }
   if (act === 'pstep') { pOpen(+t.dataset.id); return; }
   if (act === 'pnext') { pOpen(Math.min(PLAN.length - 1, (S.plan && S.plan.cur || 0) + 1)); return; }
   if (act === 'pback') { S.tab = 'plan'; ui.set = null; ui.sname = ''; save(); render(); window.scrollTo(0, 0); return; }
