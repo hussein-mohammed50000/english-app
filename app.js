@@ -5,14 +5,14 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const today = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
 const uid = () => Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4);
-const defaults = () => ({ words: [], sents: [], days: {}, weak: {}, bank: {}, tab: 'today' });
+const defaults = () => ({ words: [], sents: [], days: {}, weak: {}, bank: {}, plan: {}, tab: 'plan' });
 let S; try { S = Object.assign(defaults(), JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { S = defaults(); }
 const save = () => localStorage.setItem(KEY, JSON.stringify(S));
 const gkey = () => localStorage.getItem(GK) || '';
 const akey = () => localStorage.getItem(AK) || '';
 const aregion = () => localStorage.getItem(AR) || '';
 const L = s => `<bdi dir="ltr" class="en">${esc(s)}</bdi>`;
-let ui = { bt: 'greet', bl: 'all', bn: false, lt: 'all', fresh: null, busy: '', msg: '', story: null, cur: null, review: null, filter: '', open: null, last: null };
+let ui = { set: null, sname: '', bt: 'greet', bl: 'all', bn: false, lt: 'all', fresh: null, busy: '', msg: '', story: null, cur: null, review: null, filter: '', open: null, last: null };
 
 // ---------- Gemini text ----------
 const MODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'];
@@ -192,7 +192,7 @@ const due = () => S.words.filter(w => w.due <= today());
 const streak = () => { let n = 0; for (let i = 0; ; i++) { const d = S.days[addDays(-i)]; if (d && (d.words.length || d.sents.length)) n++; else if (i === 0) continue; else break; } return n; };
 
 // ---------- views ----------
-const TABS = [['today', 'اليوم'], ['lib', 'المكتبة'], ['bank', 'جمل'], ['rev', 'مراجعة'], ['story', 'قصة'], ['me', 'الإعدادات']];
+const TABS = [['plan', 'خطة'], ['today', 'اليوم'], ['bank', 'جمل'], ['lib', 'المكتبة'], ['rev', 'مراجعة'], ['story', 'قصة'], ['me', 'الإعدادات']];
 function nav() { $('#tabs').innerHTML = TABS.map(([k, n]) => `<button data-tab="${k}" class="${S.tab === k ? 'on' : ''}">${n}</button>`).join(''); }
 function wordCard(w, full) {
   return `<div class="wcard"><div class="wh"><div>${L(w.w)} <span class="kd">${KIND_AR[kindOf(w)]}</span>${kindOf(w) === 'word' ? ` <span class="mut">${esc(w.pos || '')}</span>` : ''}</div><div class="ar">${esc(w.ar || (w.enriched === false ? 'لسه من غير شرح' : ''))}</div></div>
@@ -267,26 +267,94 @@ function bLoad(ids) {
   return Promise.all(ids.filter(id => !window.BANKD[id]).map(id => new Promise(res => { const s = document.createElement('script'); s.src = 'sents/' + id + '.js'; s.onload = s.onerror = () => res(); document.head.appendChild(s); })));
 }
 function bItems(id) { return (window.BANKD[id] || []).map((x, i) => ({ id: id + '-' + (i + 1), tp: id, en: x[0], ar: x[1], lv: x[2] || 0 })); }
-async function bShow() { const ids = ui.bt === 'all' ? bIdx().map(t => t.id) : [ui.bt]; if (ids.some(i => !window.BANKD[i])) { ui.bload = true; render(); await bLoad(ids); ui.bload = false; } render(); }
+const bCurIds = () => (ui.set && ui.set.length ? ui.set : (ui.bt === 'all' ? bIdx().map(t => t.id) : [ui.bt]));
+async function bShow() { const ids = bCurIds(); if (ids.some(i => !window.BANKD[i])) { ui.bload = true; render(); await bLoad(ids); ui.bload = false; } render(); }
 function vBank() {
   const tot = bTotal(), dn = bDone(), pc = tot ? Math.round(dn * 100 / tot) : 0, done = id => S.bank && S.bank[id];
-  const ids = ui.bt === 'all' ? bIdx().map(t => t.id) : [ui.bt];
+  const ids = bCurIds();
   let list = []; ids.forEach(i => { list = list.concat(bItems(i)); });
   list = list.filter(x => (ui.bl === 'all' || x.lv === +ui.bl) && (!ui.bn || !done(x.id)));
   const total = list.length; list = list.slice(0, 60);
   const opt = t => `<option value="${t.id}" ${ui.bt === t.id ? 'selected' : ''}>${t.n} (${bTopicDone(t.id)}/${t.c})</option>`;
   const tb = t => `<button data-act="bt" data-id="${t.id}" class="${ui.bt === t.id ? 'on' : ''}">${t.n}<small>${bTopicDone(t.id)}/${t.c}</small></button>`;
   const life = bIdx().filter(t => !t.g), gram = bIdx().filter(t => t.g === 1), dlg = bIdx().filter(t => t.g === 2);
-  return `<div class="card"><h2>${tot} جملة إنجليزي</h2><div class="mut">جمل جاهزة جوه التطبيق، من غير مفتاح. كل موضوع بيتحمل لما تفتحه وبعدها بيشتغل أوفلاين. اسمعها، سجل صوتك، وعلّم اللي حفظتها.</div>
+  return (ui.set && ui.set.length ? `<div class="card" style="border-color:#2dd4a755"><h2>${esc(ui.sname || 'خطوة')}</h2><div class="mut">${ui.set.length} موضوع · ${total} جملة في الخطوة. علّم على اللي حفظته، والخطة هتتقدم لوحدها.</div><div class="row2"><button class="btn sec small" data-act="pback">↩ الخطة</button><button class="btn sec small" data-act="pall">كل المواضيع</button></div></div>` : '') + `<div class="card"><h2>${tot} جملة إنجليزي</h2><div class="mut">جمل جاهزة جوه التطبيق، من غير مفتاح. كل موضوع بيتحمل لما تفتحه وبعدها بيشتغل أوفلاين. اسمعها، سجل صوتك، وعلّم اللي حفظتها.</div>
   <div class="prog"><div style="width:${pc}%"></div></div><div class="mut">اتعلمت ${dn} من ${tot} (${pc}%)</div>
   <div class="mut" style="margin-top:8px">الموضوع</div><select id="bsel" class="sel"><option value="all" ${ui.bt === 'all' ? 'selected' : ''}>كل المواضيع (${dn}/${tot})</option><optgroup label="حياة يومية (${life.length})">${life.map(opt).join('')}</optgroup><optgroup label="قواعد وتراكيب (${gram.length})">${gram.map(opt).join('')}</optgroup><optgroup label="حوارات قصيرة (${dlg.length})">${dlg.map(opt).join('')}</optgroup></select>
   <div class="mut" style="margin-top:8px">المستوى</div><div class="seg">${[['all', 'الكل']].concat(LV.map((n, i) => [String(i), n])).map(([k, n]) => `<button data-act="bl" data-id="${k}" class="${String(ui.bl) === k ? 'on' : ''}">${n}</button>`).join('')}<button data-act="bn" class="${ui.bn ? 'on' : ''}">اللي لسه معلّمتهاش</button></div></div>
   <div class="card"><h2>الجمل (${total})</h2>${ui.bload ? '<div class="mut">بحمّل الجمل...</div>' : list.length ? list.map(x => `<div class="bs ${done(x.id) ? 'dn' : ''}"><div class="bt">${L(x.en)}</div><div class="ar">${esc(x.ar)}</div><div class="mut">${LV[x.lv]}</div>${recBlock('', x.en)}<div class="row2"><button class="btn small ${done(x.id) ? '' : 'sec'}" data-act="bdone" data-id="${x.id}">${done(x.id) ? '✓ اتعلمتها' : 'علّم إني اتعلمتها'}</button><button class="btn sec small" data-act="bsave" data-id="${x.id}">＋ المكتبة</button></div></div>`).join('') + (total > 60 ? `<div class="mut">بيظهر أول 60. اختار مستوى أو فلتر تاني عشان تشوف الباقي.</div>` : '') : '<div class="mut">مفيش جمل بالاختيار ده.</div>'}</div>`;
 }
+// ---------- study plan (خطة) ----------
+const PH = ['المرحلة 1: الكلام اليومي الأساسي', 'المرحلة 2: توسّع في الحياة', 'المرحلة 3: القواعد والتراكيب'];
+const PLAN = [
+  { ph: 0, n: 'التحية والتعارف', d: 'تقول إزيك، تعرّف نفسك، وتبدأ كلام مع حد جديد.', ids: ['greet', 'd_meet'] },
+  { ph: 0, n: 'الوقت والأرقام والمواعيد', d: 'الساعة والتاريخ والأرقام، وتحدد ميعاد.', ids: ['time', 'g_num'] },
+  { ph: 0, n: 'الأكل والمطاعم والكافيه', d: 'تطلب أكل، تحجز ترابيزة، وتطلب في الكافيه.', ids: ['food', 'rest', 'd_cafe'] },
+  { ph: 0, n: 'الطبخ والسوق والأكل الصحي', d: 'تطبخ، تشتري خضار وفاكهة، وتاكل صحي.', ids: ['cook', 'market', 'food2', 'd_market'] },
+  { ph: 0, n: 'التسوق والفلوس والبنك', d: 'تشتري، ترجّع حاجة، وتتعامل مع البنك.', ids: ['shop', 'shop2', 'd_shop', 'bank', 'd_bank'] },
+  { ph: 0, n: 'البريد والمصالح والأوراق', d: 'تبعت طرد، وتخلّص ورقة حكومية.', ids: ['post', 'gov'] },
+  { ph: 0, n: 'المساعدة والشكر والاعتذار', d: 'أهم جمل عشان تكون مؤدب وتفهم اللي حواليك.', ids: ['help', 'apol'] },
+  { ph: 0, n: 'الاتجاهات والمواصلات', d: 'تسأل عن مكان، تركب تاكسي، وتسوق عربية.', ids: ['dir', 'drive', 'd_taxi'] },
+  { ph: 0, n: 'السفر والمطار والفندق', d: 'تحجز وتسافر وتتعامل في المطار والفندق.', ids: ['travel', 'air', 'd_hotel'] },
+  { ph: 0, n: 'الصحة والدكتور والصيدلية', d: 'تقول إيه للدكتور والصيدلي.', ids: ['health', 'pharm', 'd_doc'] },
+  { ph: 0, n: 'الطوارئ والنوم والراحة', d: 'تتصرف في مشكلة، وتحكي عن التعب والنوم.', ids: ['emerg', 'sleep'] },
+  { ph: 1, n: 'البيت والعيلة والعلاقات', d: 'كلام البيت والعيلة والجواز والتنضيف والغسيل.', ids: ['home', 'home2', 'laundry', 'love'] },
+  { ph: 1, n: 'الجيران والمدينة والإيجار', d: 'الجيران، المدينة، والإيجار وصاحب البيت.', ids: ['city', 'rent', 'd_landlord'] },
+  { ph: 1, n: 'المشاعر والأصحاب والوصف', d: 'توصف إحساسك وشخصيتك وتخرج مع صحابك.', ids: ['feel', 'friends', 'body'] },
+  { ph: 1, n: 'الرأي والكلام العام', d: 'تقول رأيك، توافق وتختلف، وتتكلم في أي حاجة.', ids: ['opin', 'talk'] },
+  { ph: 1, n: 'الشغل والمهن والمقابلة', d: 'الشغل والمهن ومقابلة الشغل.', ids: ['job', 'interview', 'd_work'] },
+  { ph: 1, n: 'الدراسة والجامعة', d: 'المدرسة والدراسة والجامعة.', ids: ['school', 'edu2'] },
+  { ph: 1, n: 'الموبايل والنت', d: 'الموبايل والإنترنت والأجهزة والمكالمات.', ids: ['phone', 'tech', 'd_phone'] },
+  { ph: 1, n: 'الهوايات والرياضة والأفلام', d: 'وقت الفراغ، الرياضة، والأفلام والمزيكا.', ids: ['hobby', 'sport', 'movie'] },
+  { ph: 1, n: 'الجو والطبيعة والعلوم', d: 'الجو، الحيوانات والطبيعة، والعلوم.', ids: ['weather', 'nature', 'sci'] },
+  { ph: 1, n: 'الأخبار والتاريخ والقانون والهدوم', d: 'الأخبار والمجتمع، التاريخ، الأوراق القانونية، واللبس.', ids: ['news', 'hist', 'law', 'clothes'] },
+  { ph: 1, n: 'الماضي والخطط', d: 'تحكي عن اللي فات وتخطط للي جاي.', ids: ['past', 'plan'] },
+  { ph: 2, n: 'قواعد 1: الأزمنة الأساسية', d: 'المضارع والماضي والمستقبل.', ids: ['g_pres', 'g_past', 'g_fut'] },
+  { ph: 2, n: 'قواعد 2: أدوات التعريف والكميات', d: 'a/an/the، والكميات، و both/either/neither.', ids: ['g_art', 'g_count', 'g_either'] },
+  { ph: 2, n: 'قواعد 3: used to والظروف', d: 'كنت بتعمل إيه زمان، وتكرار الحدث.', ids: ['g_used', 'g_adv'] },
+  { ph: 2, n: 'قواعد 4: الأفعال المساعدة والشرط', d: 'can و must و should، و if.', ids: ['g_modal', 'g_cond'] },
+  { ph: 2, n: 'قواعد 5: الطلب المؤدب و so/such', d: 'الطلب بأدب، و so / such / too / enough.', ids: ['g_form', 'g_sosuch'] },
+  { ph: 2, n: 'قواعد 6: الحاضر التام والمجهول', d: 'have done، و it was done.', ids: ['g_perf', 'g_pass'] },
+  { ph: 2, n: 'قواعد 7: المقارنة والصفات وحروف الجر', d: 'المقارنة، صفات ed/ing، وحروف الجر.', ids: ['g_comp', 'g_adj', 'g_prep', 'g_prep2'] },
+  { ph: 2, n: 'قواعد 8: الأسئلة والموصول', d: 'الأسئلة وذيل السؤال، والجمل الموصولة.', ids: ['g_ques', 'g_rel', 'g_rel2'] },
+  { ph: 2, n: 'قواعد 9: الكلام المنقول', d: 'تنقل كلام حد تاني، والأسئلة غير المباشرة.', ids: ['g_rep', 'g_rq'] },
+  { ph: 2, n: 'قواعد 10: الربط و ing والغرض', d: 'but / because / although، والفعل + ing، و so that.', ids: ['g_link', 'g_ger', 'g_purpose', 'g_timecl'] },
+  { ph: 2, n: 'قواعد 11: التمني والتخمين والسبب', d: 'I wish، والاستنتاج، و have/get/make/let.', ids: ['g_wish', 'g_ded', 'g_caus', 'g_part'] },
+  { ph: 2, n: 'قواعد 12: مقارنة الأزمنة والتأكيد', d: 'الفرق بين الأزمنة، والتراكيب المؤكدة.', ids: ['g_mix', 'g_inv'] },
+  { ph: 2, n: 'قواعد 13: الأفعال المركبة', d: 'phrasal verbs أساسية ومتقدمة.', ids: ['g_pv', 'g_pv2'] },
+  { ph: 2, n: 'قواعد 14: التعبيرات وكلام الناس', d: 'اصطلاحات، تلازمات لفظية، وكلام طبيعي.', ids: ['g_idiom', 'g_coll', 'g_disc'] }
+];
+const bFind = id => bIdx().find(t => t.id === id);
+function pInfo(i) { const s = PLAN[i]; let tot = 0, dn = 0, miss = 0; s.ids.forEach(id => { const t = bFind(id); if (!t) { miss++; return; } tot += t.c; dn += Math.min(bTopicDone(id), t.c); }); return { tot, dn, miss, pc: tot ? Math.round(dn * 100 / tot) : 0 }; }
+function pFront() { for (let i = 0; i < PLAN.length; i++) { const x = pInfo(i); if (x.tot && x.dn < x.tot) return i; } return PLAN.length - 1; }
+function pOpen(i) { const s = PLAN[i]; if (!s) return; S.plan = S.plan || {}; S.plan.cur = i; S.plan.seen = 1; ui.set = s.ids.slice(); ui.sname = 'خطوة ' + (i + 1) + ' من ' + PLAN.length + ': ' + s.n; ui.bt = 'all'; ui.bl = 'all'; ui.bn = false; S.tab = 'bank'; save(); bShow(); window.scrollTo(0, 0); }
+function vPlan() {
+  S.plan = S.plan || {};
+  const cur = pFront(); if (S.plan.cur !== cur) { S.plan.cur = cur; save(); }
+  const tot = bTotal(), dn = bDone(), pc = tot ? Math.round(dn * 100 / tot) : 0;
+  const x = pInfo(cur), s = PLAN[cur];
+  const isDone = i => { const q = pInfo(i); return q.tot > 0 && q.dn >= q.tot; };
+  let h = '', ph = -1;
+  for (let i = 0; i < PLAN.length; i++) {
+    if (PLAN[i].ph !== ph) { ph = PLAN[i].ph; h += '<div class="phase">' + PH[ph] + '</div>'; }
+    const q = pInfo(i), dn1 = isDone(i), now = i === cur;
+    h += '<div class="pstep ' + (dn1 ? 'done' : now ? 'now' : '') + '" data-act="pstep" data-id="' + i + '"><div class="pnum">' + (dn1 ? '✓' : i + 1) + '</div><div class="pbody"><div class="pname">' + esc(PLAN[i].n) + '</div><div class="pmeta">' + q.dn + '/' + q.tot + ' جملة' + (dn1 ? ' · خلصتها' : now ? ' · إنت هنا' : q.dn ? ' · بدأتها' : '') + '</div><div class="pbar"><div style="width:' + q.pc + '%"></div></div></div></div>';
+  }
+  return '<div class="card"><h2>خطتك</h2><div class="mut">الخطة ترتيب مقترح للجمل: كل خطوة فيها مواضيع مترابطة. ذاكر جمل الخطوة، علّم على اللي حفظته، ولما تخلصها الخطة توديك للي بعدها لوحدها.</div>'
+    + '<div class="prog"><div style="width:' + pc + '%"></div></div><div class="mut">اتعلمت ' + dn + ' من ' + tot + ' جملة (' + pc + '%)</div>'
+    + '<div class="mut" style="margin-top:10px">إنت دلوقتي في الخطوة ' + (cur + 1) + ' من ' + PLAN.length + ': <b>' + esc(s.n) + '</b></div>'
+    + '<div class="mut">' + esc(s.d) + '</div>'
+    + '<div class="mut">فاضل في الخطوة دي ' + Math.max(0, x.tot - x.dn) + ' جملة.</div>'
+    + '<button class="btn" data-act="pstep" data-id="' + cur + '">' + (dn ? 'كمّل من هنا' : 'ابدأ من هنا') + ' ←</button>'
+    + (cur + 1 < PLAN.length ? '<button class="btn sec" data-act="pnext">الخطوة اللي بعدها</button>' : '')
+    + '<div class="mut" style="margin-top:8px">الخطة اقتراح مش إلزام. تقدر تفتح أي موضوع من تبويب «جمل» في أي وقت، وتقدمك محفوظ على موبايلك.</div></div>'
+    + '<div class="card"><h2>الخطوات (' + PLAN.length + ')</h2>' + h + '</div>';
+}
+
 function render() {
   nav(); $('#hdrDate').textContent = today();
-  if (S.tab === 'bank' && !ui.bload) { const need = (ui.bt === 'all' ? bIdx().map(t => t.id) : [ui.bt]).filter(i => !window.BANKD[i] && !bTried.has(i)); if (need.length) setTimeout(bShow, 0); }
-  $('#app').innerHTML = { today: vToday, lib: vLib, bank: vBank, rev: vRev, story: vStory, me: vMe }[S.tab]();
+  if (S.tab === 'bank' && !ui.bload) { const need = bCurIds().filter(i => !window.BANKD[i] && !bTried.has(i)); if (need.length) setTimeout(bShow, 0); }
+  $('#app').innerHTML = { plan: vPlan, today: vToday, lib: vLib, bank: vBank, rev: vRev, story: vStory, me: vMe }[S.tab]() || vPlan();
 }
 
 // ---------- AI actions ----------
@@ -347,7 +415,11 @@ document.addEventListener('click', async e => {
   if (t.id === 'bk') { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(S)], { type: 'application/json' })); a.download = 'english-backup-' + today() + '.json'; a.click(); return; }
   const act = t.dataset.act;
   if (act === 'gen') return genDaily();
-  if (act === 'bt') { ui.bt = t.dataset.id; bShow(); window.scrollTo(0, 0); return; }
+  if (act === 'pstep') { pOpen(+t.dataset.id); return; }
+  if (act === 'pnext') { pOpen(Math.min(PLAN.length - 1, (S.plan && S.plan.cur || 0) + 1)); return; }
+  if (act === 'pback') { S.tab = 'plan'; ui.set = null; ui.sname = ''; save(); render(); window.scrollTo(0, 0); return; }
+  if (act === 'pall') { ui.set = null; ui.sname = ''; ui.bt = 'all'; bShow(); window.scrollTo(0, 0); return; }
+  if (act === 'bt') { ui.set = null; ui.sname = ''; ui.bt = t.dataset.id; bShow(); window.scrollTo(0, 0); return; }
   if (act === 'bl') { ui.bl = t.dataset.id; bShow(); window.scrollTo(0, 0); return; }
   if (act === 'bn') { ui.bn = !ui.bn; bShow(); return; }
   if (act === 'bdone') { S.bank = S.bank || {}; if (S.bank[t.dataset.id]) delete S.bank[t.dataset.id]; else S.bank[t.dataset.id] = 1; save(); const y = window.scrollY; render(); window.scrollTo(0, y); return; }
@@ -377,7 +449,7 @@ document.addEventListener('submit', async e => {
     render();
   }
 });
-document.addEventListener('change', e => { if (e.target.id === 'bsel') { ui.bt = e.target.value; bShow(); } });
+document.addEventListener('change', e => { if (e.target.id === 'bsel') { ui.set = null; ui.sname = ''; ui.bt = e.target.value; bShow(); } });
 document.addEventListener('input', e => { if (e.target.id === 'q') { ui.filter = e.target.value; const p = e.target.selectionStart; render(); const q = $('#q'); q.focus(); q.setSelectionRange(p, p); } });
 document.addEventListener('change', e => {
   if (e.target.id === 'rs') { const f = e.target.files[0]; if (!f) return; f.text().then(t => { try { const o = JSON.parse(t); if (!Array.isArray(o.words)) throw 0; S = Object.assign(defaults(), o); save(); render(); } catch (x) { alert('الملف مش نسخة صحيحة.'); } }); }
