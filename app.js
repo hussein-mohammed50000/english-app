@@ -12,7 +12,7 @@ const gkey = () => localStorage.getItem(GK) || '';
 const akey = () => localStorage.getItem(AK) || '';
 const aregion = () => localStorage.getItem(AR) || '';
 const L = s => `<bdi dir="ltr" class="en">${esc(s)}</bdi>`;
-let ui = { set: null, sname: '', bt: 'greet', bl: 'all', bn: false, lt: 'all', fresh: null, busy: '', msg: '', story: null, cur: null, review: null, filter: '', open: null, last: null };
+let ui = { set: null, sname: '', bt: 'greet', bl: 'all', cvl: 'all', bn: false, lt: 'all', fresh: null, busy: '', msg: '', story: null, cur: null, review: null, filter: '', open: null, last: null };
 
 // ---------- Gemini text ----------
 const MODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'];
@@ -255,7 +255,7 @@ function vMe() {
 }
 
 // ---------- sentence bank (static, bundled, loaded per topic) ----------
-const LV = ['سهل', 'متوسط', 'متقدم'];
+const LV = ['سهل', 'متوسط', 'متقدم', 'صعب'];
 window.BANKD = window.BANKD || {};
 const bIdx = () => window.BANKIDX || [];
 const bTotal = () => bIdx().reduce((a, t) => a + t.c, 0);
@@ -334,7 +334,7 @@ function vPlan() {
   const tot = bTotal(), dn = bDone(), pc = tot ? Math.round(dn * 100 / tot) : 0;
   const x = pInfo(cur), s = PLAN[cur];
   const isDone = i => { const q = pInfo(i); return q.tot > 0 && q.dn >= q.tot; };
-  const cFor = i => cIdx().find(x => x.s === i);
+  const cFor = i => cIdx().filter(x => x.s === i).sort((a, b) => a.lv - b.lv)[0];
   let h = '', ph = -1;
   for (let i = 0; i < PLAN.length; i++) {
     if (PLAN[i].ph !== ph) { ph = PLAN[i].ph; h += '<div class="phase">' + PH[ph] + '</div>'; }
@@ -373,15 +373,15 @@ function vConvOne(id) {
 }
 function vConv() {
   if (ui.cv) return vConvOne(ui.cv);
-  const list = cIdx();
-  const doneN = list.filter(x => cDone(x.id)).length;
-  const pc = list.length ? Math.round(doneN * 100 / list.length) : 0;
+  const all = cIdx(), list = all.filter(x => ui.cvl === 'all' || x.lv === +ui.cvl);
+  const doneN = all.filter(x => cDone(x.id)).length;
+  const pc = all.length ? Math.round(doneN * 100 / all.length) : 0;
   const rows = list.map(x => {
     const st = PLAN[x.s] ? 'خطوة ' + (x.s + 1) + ': ' + PLAN[x.s].n : '';
     const dn = cDone(x.id);
     return '<div class="pstep ' + (dn ? 'done' : '') + '" data-act="cvopen" data-id="' + x.id + '"><div class="pnum">' + (dn ? '✓' : (x.s + 1)) + '</div><div class="pbody"><div class="pname">' + esc(x.n) + '</div><div class="pmeta">' + esc(st) + ' · ' + x.c + ' تبادل · ' + LV[x.lv] + '</div></div></div>';
   }).join('');
-  return '<div class="card"><h2>حوارات كاملة</h2><div class="mut">حوار بين اتنين في كل موضوع: من أول «إزيك» لحد آخر الكلام. كل حوار مربوط بخطوة في الخطة، وبيتقّس من المبتدئ للمتقدم. اقروا بصوت عالي، واسمع أي جملة تحبها.</div><div class="prog"><div style="width:' + pc + '%"></div></div><div class="mut">خلصت ' + doneN + ' من ' + list.length + ' حوار</div></div><div class="card"><h2>الحوارات (' + list.length + ')</h2>' + (rows || '<div class="mut">مفيش حوارات لسه.</div>') + '</div>';
+  return '<div class="card"><h2>حوارات كاملة</h2><div class="mut">حوار بين اتنين في كل موضوع: من أول «إزيك» لحد آخر الكلام. كل حوار مربوط بخطوة في الخطة، وبيتقّس من المبتدئ للمتقدم. اقروا بصوت عالي، واسمع أي جملة تحبها.</div><div class="prog"><div style="width:' + pc + '%"></div></div><div class="mut">خلصت ' + doneN + ' من ' + all.length + ' حوار</div></div><div class="card"><h2>الحوارات (' + list.length + ')</h2><div class="seg">' + [['all', 'الكل']].concat(LV.map((n, i) => [String(i), n])).map(([k, n]) => '<button data-act="cvl" data-id="' + k + '" class="' + (String(ui.cvl) === k ? 'on' : '') + '">' + n + '</button>').join('') + '</div>' + (rows || '<div class="mut">مفيش حوارات لسه.</div>') + '</div>';
 }
 
 function render() {
@@ -456,6 +456,7 @@ document.addEventListener('click', async e => {
   if (act === 'pback') { S.tab = 'plan'; ui.set = null; ui.sname = ''; save(); render(); window.scrollTo(0, 0); return; }
   if (act === 'pall') { ui.set = null; ui.sname = ''; ui.bt = 'all'; bShow(); window.scrollTo(0, 0); return; }
   if (act === 'bt') { ui.set = null; ui.sname = ''; ui.bt = t.dataset.id; bShow(); window.scrollTo(0, 0); return; }
+  if (act === 'cvl') { ui.cvl = t.dataset.id; render(); window.scrollTo(0, 0); return; }
   if (act === 'bl') { ui.bl = t.dataset.id; bShow(); window.scrollTo(0, 0); return; }
   if (act === 'bn') { ui.bn = !ui.bn; bShow(); return; }
   if (act === 'bdone') { S.bank = S.bank || {}; if (S.bank[t.dataset.id]) delete S.bank[t.dataset.id]; else S.bank[t.dataset.id] = 1; save(); const y = window.scrollY; render(); window.scrollTo(0, y); return; }
