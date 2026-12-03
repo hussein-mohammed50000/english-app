@@ -578,7 +578,7 @@ function txInner(c) {
   if (ui.txbusy) return '<div class="mut">بحوّل الفيديو... ممكن ياخد من ٢٠ لـ ٦٠ ثانية. سيب الشاشة مفتوحة.</div>';
   const tx = ui.tx && ui.tx.vid === c.vid ? ui.tx : null;
   if (!tx) return '<button class="btn" data-act="cltx">🎬 جرّب التحويل</button><div class="mut">هيقرا الفيديو كله ويجيب كل الكلام مقسّم جمل، والتوقيت مع كل جملة.</div>';
-  if (tx.err) return '<button class="btn" data-act="cltx">🔄 جرّب تاني</button><div class="note" style="margin-top:10px">' + esc(tx.err) + '</div>' + (tx.raw && tx.raw !== tx.err ? '<div class="mut">الرد الأصلي: <span dir="ltr">' + esc(tx.raw.slice(0, 220)) + '</span></div>' : '');
+  if (tx.err) return '<button class="btn" data-act="cltx">🔄 جرّب تاني</button><div class="note" style="margin-top:10px">' + esc(tx.err) + '</div>' + (/^(BAD:|CUT:|HTTP|REF:)/.test(tx.raw || '') ? '<div class="mut">الرد الأصلي: <span dir="ltr">' + esc(tx.raw.slice(0, 220)) + '</span></div>' : '');
   const segs = tx.segs || [];
   const dur = segs.length ? segs[segs.length - 1].b : 0;
   const list = segs.slice(0, 8).map((s, i) => '<div class="pstep" data-act="cltxplay" data-id="' + i + '"><div class="pnum">▶</div><div class="pbody"><div class="pname" dir="ltr">' + esc(s.en) + '</div><div class="pmeta">' + tsec(s.a) + ' → ' + tsec(s.b) + '</div></div></div>').join('');
@@ -615,7 +615,7 @@ function vClipOne(id) {
       '<div class="clbox" data-id="' + esc(s.id) + '"><div class="row2"><button class="btn small" data-act="clrec" data-id="' + esc(s.id) + '">🎙 سجل وقيّم</button><button class="btn sec small" data-act="clgem" data-id="' + esc(s.id) + '">قيّم بالذكاء الاصطناعي</button></div><div class="mut clsay"></div><div class="clres"></div></div>' +
       '<div class="row2" style="margin-top:8px"><button class="btn sec small" data-act="clnudge" data-id="' + esc(s.id) + '" data-k="a" data-v="-1">بداية −1ث</button><button class="btn sec small" data-act="clnudge" data-id="' + esc(s.id) + '" data-k="a" data-v="1">بداية +1ث</button><button class="btn sec small" data-act="clnudge" data-id="' + esc(s.id) + '" data-k="b" data-v="-1">نهاية −1ث</button><button class="btn sec small" data-act="clnudge" data-id="' + esc(s.id) + '" data-k="b" data-v="1">نهاية +1ث</button><button class="btn sec small" data-act="clnext" data-id="' + esc(s.id) + '">الجملة اللي بعدها ⏭</button><button class="btn del small" data-act="cldel" data-id="' + esc(s.id) + '">امسح</button></div></div>';
   }).join('');
-  return '<div class="card"><div class="row2"><button class="btn sec small" data-act="clback">→ كل المقاطع</button></div><h2>' + esc(c.t || 'مقطع') + '</h2><div class="mut">' + (c.note ? esc(c.note) : 'شغّل الفيديو، وبعدين حدد بداية ونهاية الجملة.') + '</div>' +
+  return '<div class="card"><div class="row2"><button class="btn sec small" data-act="clback">→ كل المقاطع</button></div><h2>' + esc(c.t || 'مقطع') + '</h2><div class="mut">' + (c.note ? esc(c.note) : 'شغّل الفيديو، وبعدين حدد بداية ونهاية الجملة.') + '</div>' + (segs.length ? '' : '<div class="note">المقطع لسه فاضي. انزل تحت ودوس «🎬 جرّب التحويل» وهيجبلك كل اللي اتقال مقسّم جمل، بوقت البداية والنهاية لكل جملة.</div>') +
     '<div class="ytw"><div id="ytbox"></div></div>' +
     '<div class="mut" id="ytstate">بحمّل المشغل...</div>' +
     '<div class="row2"><button class="btn small" data-act="clmark" data-k="a">من هنا (بداية)</button><button class="btn small" data-act="clmark" data-k="b">لحد هنا (نهاية)</button></div>' +
