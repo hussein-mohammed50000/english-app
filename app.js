@@ -425,11 +425,13 @@ function ytPlay(a, b) {
   } catch (e) { return false; }
 }
 function tsec(s) { const n = Math.max(0, Math.round(s)); return Math.floor(n / 60) + ':' + ('0' + (n % 60)).slice(-2); }
-const NUMW = { '0': 'zero', '1': 'one', '2': 'two', '3': 'three', '4': 'four', '5': 'five', '6': 'six', '7': 'seven', '8': 'eight', '9': 'nine', '10': 'ten', '11': 'eleven', '12': 'twelve', '13': 'thirteen', '14': 'fourteen', '15': 'fifteen', '16': 'sixteen', '17': 'seventeen', '18': 'eighteen', '19': 'nineteen', '20': 'twenty', '30': 'thirty', '40': 'forty', '50': 'fifty', '60': 'sixty' };
+const ONES = ['', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen'];
+const TENS = { '2': 'twenty', '3': 'thirty', '4': 'forty', '5': 'fifty', '6': 'sixty', '7': 'seventy', '8': 'eighty', '9': 'ninety' };
+function numWords(w) { const n = +w; if (!isFinite(n) || n < 0 || n > 99) return w; if (n < 20) return ONES[n]; const t = Math.floor(n / 10), o = n % 10; return TENS[String(t)] + (o ? ' ' + ONES[o] : ''); }
 function clNorm(s) {
   let x = String(s || '').toLowerCase().replace(/[\u2018\u2019]/g, "'");
   x = x.replace(/\bi'm\b/g, 'i am').replace(/\bcan't\b/g, 'can not').replace(/\bdon't\b/g, 'do not').replace(/\bdidn't\b/g, 'did not').replace(/\bwon't\b/g, 'will not').replace(/\bit's\b/g, 'it is').replace(/\bthat's\b/g, 'that is').replace(/\bwhat's\b/g, 'what is').replace(/\bi've\b/g, 'i have').replace(/\bi'll\b/g, 'i will').replace(/\byou're\b/g, 'you are').replace(/\bwe're\b/g, 'we are').replace(/\bthey're\b/g, 'they are').replace(/\bhe's\b/g, 'he is').replace(/\bshe's\b/g, 'she is').replace(/\bisn't\b/g, 'is not').replace(/\baren't\b/g, 'are not').replace(/\bwasn't\b/g, 'was not');
-  x = x.replace(/\b(\d+)\b/g, w => NUMW[w] || w);
+  x = x.replace(/\b(\d{1,2})\b/g, numWords);
   return x.replace(/[^a-z0-9' ]+/g, ' ').replace(/\s+/g, ' ').trim();
 }
 function clWords(s) { return clNorm(s).split(' ').filter(Boolean); }
