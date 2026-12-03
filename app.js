@@ -504,6 +504,7 @@ function vClips() {
   }).join('');
   return '<div class="card"><h2>مقاطع من أفلام ومسلسلات</h2><div class="mut">اختار مقطع جاهز، أو ضيف فيديو من يوتيوب: تشغّل، تدوس «من هنا» أول الجملة و«لحد هنا» آخرها، وتكتب الجملة ومعناها. بعدها تسمع وتقلّد وتسجل، والتطبيق يقارن كلامك بالجملة.</div>' +
     '<div class="note">الفيديو بيتشغّل من يوتيوب نفسه، فالتطبيق مش بيقص الفيديو. إنت اللي بتحدد البداية والنهاية.</div>' +
+    '<div class="row2"><button class="btn sec small" data-act="clexp">⬇ صدّر مقاطعي (ملف)</button><button class="btn sec small" data-act="climp">⬆ استورد ملف</button></div><input type="file" id="clfile" accept=".json,application/json" style="display:none"><div class="mut" id="climpmsg"></div>' +
     '<form id="clForm"><div class="mut">لينك يوتيوب</div><input name="u" dir="ltr" placeholder="https://www.youtube.com/watch?v=..." autocomplete="off"><div class="mut">اسم المقطع (اختياري)</div><input name="t" placeholder="مثال: مشهد من فيلم" autocomplete="off"><button class="btn">＋ أضيف مقطع</button></form></div>' +
     '<div class="card"><h2>المقاطع (' + all.length + ')</h2>' + (rows || '<div class="mut">مفيش مقاطع.</div>') + '</div>';
 }
@@ -610,6 +611,8 @@ document.addEventListener('click', async e => {
   if (act === 'pall') { ui.set = null; ui.sname = ''; ui.bt = 'all'; bShow(); window.scrollTo(0, 0); return; }
   if (act === 'bt') { ui.set = null; ui.sname = ''; ui.bt = t.dataset.id; bShow(); window.scrollTo(0, 0); return; }
   if (act === 'cvl') { ui.cvl = t.dataset.id; render(); window.scrollTo(0, 0); return; }
+  if (act === 'clexp') { const b = new Blob([JSON.stringify({ app: 'english-clips', v: 1, date: today(), clips: clMine() }, null, 1)], { type: 'application/json' }); const u = URL.createObjectURL(b); const a = document.createElement('a'); a.href = u; a.download = 'my-clips-' + today() + '.json'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 5000); const m = document.getElementById('climpmsg'); if (m) m.textContent = 'اتنزل ملف فيه ' + clMine().length + ' مقطع. خزّنه في مكان آمن.'; return; }
+  if (act === 'climp') { const f = document.getElementById('clfile'); if (f) f.click(); return; }
   if (act === 'clopen') { ui.cl = t.dataset.id; S.clipA = 0; S.clipB = 0; S.clipEn = ''; S.clipAr = ''; S.clipTip = ''; render(); window.scrollTo(0, 0); return; }
   if (act === 'clback') { ui.cl = null; render(); window.scrollTo(0, 0); return; }
   if (act === 'clmark') { const k = t.dataset.k, v = Math.round(ytNow() * 10) / 10; if (k === 'a') S.clipA = v; else S.clipB = v; save(); const el = document.getElementById(k === 'a' ? 'clA' : 'clB'); if (el) el.textContent = tsec(v); const m = document.getElementById('clmsg'); if (m) m.textContent = (S.clipB > S.clipA) ? 'تمام، المدة ' + Math.round(S.clipB - S.clipA) + ' ثانية. اكتب الجملة واحفظ.' : 'حدد البداية والنهاية.'; return; }
@@ -657,6 +660,7 @@ document.addEventListener('submit', async e => {
 document.addEventListener('change', e => { if (e.target.id === 'bsel') { ui.set = null; ui.sname = ''; ui.bt = e.target.value; bShow(); } });
 document.addEventListener('input', e => { if (e.target.id === 'clen') { S.clipEn = e.target.value; return; } if (e.target.id === 'clar') { S.clipAr = e.target.value; return; } if (e.target.id === 'cltip') { S.clipTip = e.target.value; return; } if (e.target.id === 'q') { ui.filter = e.target.value; const p = e.target.selectionStart; render(); const q = $('#q'); q.focus(); q.setSelectionRange(p, p); } });
 document.addEventListener('change', e => {
+  if (e.target.id === 'clfile') { const f = e.target.files[0]; if (!f) return; f.text().then(t => { try { const o = JSON.parse(t); const arr = Array.isArray(o) ? o : (o.clips || []); if (!Array.isArray(arr)) throw 0; const have = new Set(clMine().map(c => c.id)); let n = 0; arr.forEach(c => { if (!c || !c.id || !c.vid || have.has(c.id)) return; clMine().push({ id: c.id, t: c.t || 'مقطع', vid: c.vid, segs: (c.segs || []).filter(sg => sg && sg.en) }); have.add(c.id); n++; }); save(); render(); const m = document.getElementById('climpmsg'); if (m) m.textContent = 'اتضاف ' + n + ' مقطع.'; } catch (x) { alert('الملف مش نسخة مقاطع صحيحة.'); } }); return; }
   if (e.target.id === 'rs') { const f = e.target.files[0]; if (!f) return; f.text().then(t => { try { const o = JSON.parse(t); if (!Array.isArray(o.words)) throw 0; S = Object.assign(defaults(), o); save(); render(); } catch (x) { alert('الملف مش نسخة صحيحة.'); } }); }
 });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });
