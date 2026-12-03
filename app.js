@@ -389,7 +389,7 @@ const CLIPS = () => (window.CLIPS || []);
 const clMine = () => (S.clips = S.clips || []);
 const clAll = () => CLIPS().concat(clMine());
 const clFind = id => clAll().filter(c => c.id === id)[0];
-let ytPromise = null, ytP = null, ytTimer = null, ytVid = '';
+let ytPromise = null, ytP = null, ytTimer = null, ytVid = '', ytCurSeg = '';
 function vidOf(u) { const m = String(u || '').match(/(?:v=|youtu\.be\/|embed\/|shorts\/)([A-Za-z0-9_-]{11})/); return m ? m[1] : ''; }
 function ensureYT() {
   if (window.YT && window.YT.Player) return Promise.resolve(true);
@@ -416,13 +416,30 @@ function ytMount(vid) {
   });
 }
 function ytNow() { try { return (ytP && ytP.getCurrentTime) ? ytP.getCurrentTime() : 0; } catch (e) { return 0; } }
-function ytPlay(a, b) {
+function ytPlay(a, b, segId) {
   if (!ytP || !ytP.seekTo) return false;
+  ytCurSeg = segId || '';
   try {
+    if (ytP.setPlaybackRate) { try { ytP.setPlaybackRate(S.clRate || 1); } catch (e) {} }
     ytP.seekTo(a, true); ytP.playVideo(); clearInterval(ytTimer);
-    ytTimer = setInterval(() => { const t = ytNow(); if (t >= b) { try { ytP.pauseVideo(); } catch (e) {} clearInterval(ytTimer); } }, 250);
+    ytTimer = setInterval(() => { const t = ytNow(); if (t >= b) { clearInterval(ytTimer); try { ytP.pauseVideo(); } catch (e) {} clAfter(segId); } }, 250);
     return true;
   } catch (e) { return false; }
+}
+function clSeg(id) { const c = clFind(ui.cl); return ((c && c.segs) || []).filter(x => x.id === id)[0]; }
+function clAfter(segId) {
+  const c = clFind(ui.cl); if (!c) return;
+  const segs = c.segs || [], i = segs.map(x => x.id).indexOf(segId);
+  if (S.clLoop && i >= 0) { setTimeout(() => ytPlay(segs[i].a, segs[i].b, segId), 450); return; }
+  if (S.clAuto === false) return;
+  if (i >= 0 && i + 1 < segs.length) {
+    const nx = segs[i + 1];
+    setTimeout(() => {
+      const el = document.getElementById('seg-' + nx.id);
+      if (el) { el.scrollIntoView({ block: 'center' }); el.classList.add('hl'); setTimeout(() => el.classList.remove('hl'), 1600); }
+      ytPlay(nx.a, nx.b, nx.id);
+    }, 600);
+  }
 }
 function tsec(s) { const n = Math.max(0, Math.round(s)); return Math.floor(n / 60) + ':' + ('0' + (n % 60)).slice(-2); }
 const ONES = ['', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen'];
@@ -497,7 +514,9 @@ function vClipOne(id) {
   const a = S.clipA || 0, b = S.clipB || 0;
   const segHTML = segs.map(s => {
     const dn = (S.clipDone || {})[s.id];
-    return '<div class="card"><div class="row2"><button class="btn small" data-act="clplay" data-id="' + esc(s.id) + '">▶ اسمع الجملة</button><button class="btn sec small" data-act="cldone" data-id="' + esc(s.id) + '">' + (dn ? '✓ خلصتها' : 'علّم إني خلصتها') + '</button></div>' +
+    return '<div class="card" id="seg-' + esc(s.id) + '"><div class="row2"><button class="btn small" data-act="clplay" data-id="' + esc(s.id) + '">▶ اسمع الجملة</button><button class="btn sec small" data-act="cldone" data-id="' + esc(s.id) + '">' + (dn ? '✓ خلصتها' : 'علّم إني خلصتها') + '</button></div>' +
+      '<div class="mut">سرعة التشغيل</div><div class="seg">' + [1, 0.85, 0.75].map(r => '<button data-act="clrate" data-v="' + r + '" class="' + ((S.clRate || 1) === r ? 'on' : '') + '">' + r + 'x</button>').join('') + '</div>' +
+      '<div class="seg"><button data-act="clloop" class="' + (S.clLoop ? 'on' : '') + '">🔁 كرر الجملة</button><button data-act="clauto" class="' + (S.clAuto === false ? '' : 'on') + '">⏭ اللي بعدها تلقائي</button><button data-act="clnext" data-id="' + esc(s.id) + '">الجملة اللي بعدها</button></div>' +
       '<div class="ex" dir="ltr" style="font-size:19px;font-weight:700;margin:8px 0">' + esc(s.en) + '</div><div class="ar">' + esc(s.ar || '') + '</div>' +
       (s.tip ? '<div class="note">💡 ' + esc(s.tip) + '</div>' : '') +
       '<div class="mut">من ' + tsec(s.a) + ' لـ ' + tsec(s.b) + '</div>' +
@@ -594,7 +613,11 @@ document.addEventListener('click', async e => {
   if (act === 'clback') { ui.cl = null; render(); window.scrollTo(0, 0); return; }
   if (act === 'clmark') { const k = t.dataset.k, v = Math.round(ytNow() * 10) / 10; if (k === 'a') S.clipA = v; else S.clipB = v; save(); const el = document.getElementById(k === 'a' ? 'clA' : 'clB'); if (el) el.textContent = tsec(v); const m = document.getElementById('clmsg'); if (m) m.textContent = (S.clipB > S.clipA) ? 'تمام، المدة ' + Math.round(S.clipB - S.clipA) + ' ثانية. اكتب الجملة واحفظ.' : 'حدد البداية والنهاية.'; return; }
   if (act === 'clsave') { const c = clFind(t.dataset.id), en = (document.getElementById('clen') || {}).value || '', ar = (document.getElementById('clar') || {}).value || '', tp = (document.getElementById('cltip') || {}).value || '', m = document.getElementById('clmsg'); if (!en.trim()) { if (m) m.textContent = 'اكتب الجملة الأول.'; return; } if (!(S.clipB > S.clipA)) { if (m) m.textContent = 'حدد البداية والنهاية الأول (من هنا / لحد هنا).'; return; } c.segs = c.segs || []; c.segs.push({ id: 's' + Date.now(), a: S.clipA, b: S.clipB, en: en.trim(), ar: ar.trim(), tip: tp.trim() }); S.clipA = 0; S.clipB = 0; S.clipEn = ''; S.clipAr = ''; S.clipTip = ''; save(); render(); return; }
-  if (act === 'clplay') { const c = clFind(ui.cl), sg = (c && c.segs || []).filter(x => x.id === t.dataset.id)[0]; if (!sg) return; if (!ytPlay(sg.a, sg.b)) { const say = t.closest('.card').querySelector('.clsay'); if (say) say.textContent = 'المشغل لسه بحمّل. استنى ثانية وجرب.'; } return; }
+  if (act === 'clrate') { S.clRate = +t.dataset.v; save(); if (ytP && ytP.setPlaybackRate) { try { ytP.setPlaybackRate(S.clRate); } catch (e) {} } const y = window.scrollY; render(); window.scrollTo(0, y); return; }
+  if (act === 'clloop') { S.clLoop = !S.clLoop; save(); const y = window.scrollY; render(); window.scrollTo(0, y); return; }
+  if (act === 'clauto') { S.clAuto = (S.clAuto === false); save(); const y = window.scrollY; render(); window.scrollTo(0, y); return; }
+  if (act === 'clnext') { const c = clFind(ui.cl), segs = (c && c.segs) || [], i = segs.map(x => x.id).indexOf(t.dataset.id); if (i >= 0 && i + 1 < segs.length) { const nx = segs[i + 1]; ytPlay(nx.a, nx.b, nx.id); const el = document.getElementById('seg-' + nx.id); if (el) { el.scrollIntoView({ block: 'center' }); el.classList.add('hl'); setTimeout(() => el.classList.remove('hl'), 1600); } } return; }
+  if (act === 'clplay') { const c = clFind(ui.cl), sg = (c && c.segs || []).filter(x => x.id === t.dataset.id)[0]; if (!sg) return; if (!ytPlay(sg.a, sg.b, sg.id)) { const say = t.closest('.card').querySelector('.clsay'); if (say) say.textContent = 'المشغل لسه بحمّل. استنى ثانية وجرب.'; } return; }
   if (act === 'clnudge') { const c = clFind(ui.cl), sg = (c && c.segs || []).filter(x => x.id === t.dataset.id)[0]; if (!sg) return; const k = t.dataset.k; sg[k] = Math.max(0, Math.round((sg[k] + (+t.dataset.v)) * 10) / 10); if (sg.b <= sg.a) sg.b = sg.a + 1; save(); const y = window.scrollY; render(); window.scrollTo(0, y); return; }
   if (act === 'cldel') { const c = clFind(ui.cl); if (!c) return; c.segs = (c.segs || []).filter(x => x.id !== t.dataset.id); save(); const y = window.scrollY; render(); window.scrollTo(0, y); return; }
   if (act === 'cldone') { S.clipDone = S.clipDone || {}; if (S.clipDone[t.dataset.id]) delete S.clipDone[t.dataset.id]; else S.clipDone[t.dataset.id] = 1; save(); const y = window.scrollY; render(); window.scrollTo(0, y); return; }
