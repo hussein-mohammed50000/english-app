@@ -35,7 +35,7 @@ async function gemini(prompt, system, audio) {
   let lastErr;
   for (const m of MODELS) {
     let r;
-    try { r = await gfetch('https://generativelanguage.googleapis.com/v1beta/models/' + m + ':generateContent', { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body) }); } catch (e) { lastErr = e; continue; }
+    try { r = await gfetch('https://generativelanguage.googleapis.com/v1beta/models/' + m + ':generateContent', { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body) }); } catch (e) { if (e.message === 'BUSY') throw e; lastErr = e; continue; }
     if (r.status === 404) { lastErr = new Error('MODEL'); continue; }
     if (r.status === 400 || r.status === 403) { const j = await r.json().catch(() => ({})); throw new Error(/API key|API_KEY|permission/i.test(JSON.stringify(j)) ? 'BADKEY' : 'BAD:' + ((j.error && j.error.message) || r.status)); }
     if (r.status === 429) throw new Error('QUOTA');
@@ -180,7 +180,7 @@ async function geminiTTS(text) {
   let lastErr;
   for (const m of TTS) {
     const body = { contents: [{ parts: [{ text }] }], generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Kore' } } } } };
-    let r; try { r = await gfetch('https://generativelanguage.googleapis.com/v1beta/models/' + m + ':generateContent', { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body) }); } catch (e) { lastErr = e; continue; }
+    let r; try { r = await gfetch('https://generativelanguage.googleapis.com/v1beta/models/' + m + ':generateContent', { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body) }); } catch (e) { if (e.message === 'BUSY') throw e; lastErr = e; continue; }
     if (r.status === 404) { lastErr = new Error('MODEL'); continue; }
     if (r.status === 429) throw new Error('QUOTA');
     if (r.status === 400 || r.status === 403) { const j = await r.json().catch(() => ({})); if (/API key|API_KEY|permission/i.test(JSON.stringify(j))) throw new Error('BADKEY'); lastErr = new Error('MODEL'); continue; }
