@@ -111,7 +111,7 @@ function hlStress(en, w) {
   const e = esc(w).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   try {
     const re = new RegExp('(^|[^A-Za-z\'])(' + e + ')(?=[^A-Za-z\']|$)', 'i');
-    return t.replace(re, (m, p1, p2) => p1 + '<b style="color:var(--warn)">' + p2 + '</b>');
+    return t.replace(re, (m, p1, p2) => p1 + '<span style="color:var(--warn);font-weight:800;display:inline">' + p2 + '</span>');
   } catch (x) { return t; }
 }
 function phHTML(s, big) {
@@ -125,7 +125,7 @@ function sayHTML(s, big) {
 function sayNote(s) {
   const bits = [];
   if (s.stress) bits.push('التركيز على: <span dir="ltr"><b>' + esc(s.stress) + '</b></span>');
-  if (s.blend) bits.push('بيلزقوا: ' + esc(s.blend));
+  if (s.blend) bits.push('بيلزقوا: <span dir="ltr">' + esc(s.blend) + '</span>');
   return bits.length ? '<div class="mut">' + bits.join(' · ') + '</div>' : '';
 }
 function txErr(e) {
