@@ -16,6 +16,18 @@ let ui = { set: null, sname: '', bt: 'greet', bl: 'all', cvl: 'all', cl: null, b
 
 // ---------- Gemini text ----------
 const MODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'];
+const GWAIT = [0, 800, 2000, 4000];
+async function gfetch(url, opts) {
+  let last = 0;
+  for (let i = 0; i < GWAIT.length; i++) {
+    if (GWAIT[i]) await new Promise(res => setTimeout(res, GWAIT[i]));
+    let r;
+    try { r = await fetch(url, opts); } catch (e) { if (i >= 1) throw new Error('NET'); continue; }
+    if (r.status === 500 || r.status === 502 || r.status === 503 || r.status === 504) { last = r.status; continue; }
+    return r;
+  }
+  throw new Error(last ? 'BUSY' : 'NET');
+}
 async function gemini(prompt, system, audio) {
   const key = gkey(); if (!key) throw new Error('NOKEY');
   const body = { contents: [{ role: 'user', parts: [{ text: prompt }].concat(audio ? [{ inline_data: { mime_type: 'audio/wav', data: audio } }] : []) }], generationConfig: { responseMimeType: 'application/json', temperature: 0.7 } };
@@ -23,11 +35,11 @@ async function gemini(prompt, system, audio) {
   let lastErr;
   for (const m of MODELS) {
     let r;
-    try { r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + m + ':generateContent', { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body) }); } catch (e) { throw new Error('NET'); }
+    try { r = await gfetch('https://generativelanguage.googleapis.com/v1beta/models/' + m + ':generateContent', { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body) }); } catch (e) { lastErr = e; continue; }
     if (r.status === 404) { lastErr = new Error('MODEL'); continue; }
     if (r.status === 400 || r.status === 403) { const j = await r.json().catch(() => ({})); throw new Error(/API key|API_KEY|permission/i.test(JSON.stringify(j)) ? 'BADKEY' : 'BAD:' + ((j.error && j.error.message) || r.status)); }
     if (r.status === 429) throw new Error('QUOTA');
-    if (!r.ok) throw new Error('HTTP' + r.status);
+    if (!r.ok) { lastErr = new Error('HTTP' + r.status); continue; }
     const j = await r.json();
     const txt = ((j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || []).filter(p => !p.thought && p.text).map(p => p.text).join('');
     const clean = txt.trim().replace(/^```(?:json)?/i, '').replace(/```$/, '').trim();
@@ -37,8 +49,12 @@ async function gemini(prompt, system, audio) {
 }
 function aiErr(e) {
   const m = String(e.message || e);
-  const t = { NOKEY: 'حط مفتاح Gemini الأول من تبويب الإعدادات.', BADKEY: 'المفتاح مش مقبول. انسخه كامل من Google AI Studio.', QUOTA: 'خلصت الحصة المجانية دلوقتي. استنى شوية وجرب تاني.', NET: 'مفيش نت أو الخدمة مش مفتوحة من شبكتك.', MODEL: 'الموديل مش متاح بالمفتاح ده حاليا.', EMPTY: 'الرد جه غير مفهوم. جرب تاني.', NOAZ: 'حط مفتاح Azure والمنطقة الأول من الإعدادات.', BADAZ: 'مفتاح Azure أو المنطقة غلط.', NOMIC: 'المتصفح مش واخد إذن الميكروفون. اسمح له من إعدادات الموقع.', NOSPEECH: 'مسمعتش صوت واضح. قرّب من الميكروفون وجرب تاني.' }[m];
-  return t || 'حصلت مشكلة: ' + m.slice(0, 120);
+  try { console.warn('[ai]', m); } catch (x) {}
+  const t = { NOKEY: 'حط مفتاح Gemini الأول من تبويب الإعدادات.', BADKEY: 'المفتاح مش مقبول. انسخه كامل من Google AI Studio.', QUOTA: 'خلصت حصتك المجانية من جوجل. مش هترجع في ثواني، استنى شوية أو ارجع بكرة وجرب.', BUSY: 'جوجل مشغول دلوقتي وجربت أكتر من مرة. استنى دقيقة وجرب تاني.', NET: 'مفيش نت أو الخدمة مش مفتوحة من شبكتك.', MODEL: 'الموديل مش متاح بالمفتاح ده حاليا.', EMPTY: 'الرد جه غير مفهوم. جرب تاني.', NOAZ: 'حط مفتاح Azure والمنطقة الأول من الإعدادات.', BADAZ: 'مفتاح Azure أو المنطقة غلط.', NOMIC: 'المتصفح مش واخد إذن الميكروفون. اسمح له من إعدادات الموقع.', NOSPEECH: 'مسمعتش صوت واضح. قرّب من الميكروفون وجرب تاني.' }[m];
+  if (t) return t;
+  if (m.indexOf('HTTP') === 0) return 'جوجل مردتش صح دلوقتي. استنى دقيقة وجرب تاني.';
+  if (m.indexOf('BAD:') === 0) return 'جوجل رفضت الطلب. اتأكد إن المفتاح صح وإن الموديل متاح، وجرب تاني.';
+  return 'حصلت مشكلة. استنى دقيقة وجرب تاني.';
 }
 // ---------- Gemini: سكريبت كامل من فيديو يوتيوب ----------
 const YT_PROMPT = 'Watch this video and write down everything that is said, in order. Split the speech into short sentences: one sentence per item, each a complete thought as spoken, about 5 to 15 words. Do not merge two sentences, do not summarise, do not skip anything. For every sentence give these fields: "en" = the exact English words that are spoken, no translation, no rewriting; "a" and "b" = the start and end time in seconds from the beginning of the video as numbers with decimals (for example 12.4), b bigger than a, covering only that sentence; "ph" = the sentence written in plain English letters the way it really sounds when spoken fast, like a pronunciation guide a learner can read out loud, so reductions, linking and swallowed sounds are written as they sound, not letter by letter, and the words that run together are joined with a hyphen. Example: "What are you doing" gives "wuddaya doin". "say" = the same spoken form written in Arabic letters exactly the way an Egyptian would read it out loud, example "واتـشا دُوين". "stress" = the one English word in the sentence that carries the main stress. "blend" = the group of English words that run together and how they sound, like "what are you → واتشا", or "" if nothing blends. Ignore music, silence and anything that is not speech. If the video is longer than 12 minutes, transcribe only the first 12 minutes. Reply ONLY with JSON in exactly this shape: {"sentences":[{"en":"the sentence","a":12.4,"b":16.1,"ph":"wuddaya doin","say":"واتـشا دُوين","stress":"doing","blend":"what are you → واتشا"}]}';
@@ -80,8 +96,8 @@ async function gemYT(url) {
       parts.push({ text: YT_PROMPT });
       const body = { contents: [{ role: 'user', parts: parts }], generationConfig: { responseMimeType: 'application/json', temperature: 0.1 } };
       let r;
-      try { r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + m + ':generateContent', { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body) }); }
-      catch (e) { throw new Error('NET'); }
+      try { r = await gfetch('https://generativelanguage.googleapis.com/v1beta/models/' + m + ':generateContent', { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body) }); }
+      catch (e) { lastErr = e; break; }
       if (r.status === 404) { lastErr = new Error('MODEL'); continue; }
       const j = await r.json().catch(() => ({}));
       if (r.status === 400 || r.status === 403) {
@@ -139,8 +155,10 @@ function txErr(e) {
   if (m.indexOf('CUT:') === 0) return 'الرد اتقطع قبل ما يخلص (' + m.slice(4) + '). جرّب فيديو أقصر أو أول ١٢ دقيقة بس.';
   if (m === 'NOSENT') return 'رد بس مفيش جمل فيها توقيت. جرّب فيديو تاني.';
   if (m === 'EMPTY') return 'الرد جه فاضي. جرّب تاني.';
-  if (m.indexOf('BAD:') === 0) return 'جوجل رفضت الطلب: ' + m.slice(4);
-  return 'حصلت مشكلة: ' + m.slice(0, 140);
+  if (m === 'BUSY') return 'جوجل مشغول دلوقتي وجربت أكتر من مرة. استنى دقيقة وجرب تاني.';
+  if (m.indexOf('HTTP') === 0) return 'جوجل مردتش صح دلوقتي. استنى دقيقة وجرب تاني.';
+  if (m.indexOf('BAD:') === 0) return 'جوجل رفضت الطلب. اتأكد إن الفيديو عام وإن المفتاح صح، وجرب تاني.';
+  return 'حصلت مشكلة. استنى دقيقة وجرب تاني.';
 }
 const SYS = 'You are an English coach for an Egyptian Arabic speaker who wants natural, everyday American English for daily life (home, family, friends, shopping, food, travel, health, hobbies, social situations). Use natural American English. Explanations in simple Egyptian Arabic. Reply ONLY with JSON.';
 const WORD_SHAPE = '{"w":"word or phrase","kind":"word|phrasal|idiom|phrase","pos":"part of speech","ar":"short Egyptian Arabic meaning","ex":["2 natural everyday American example sentences"],"work":"one sentence in Egyptian Arabic: when and where in daily life you would say it (add a work note only if it is naturally a work word)","reg":"formal|neutral|casual|slang","colloc":["2-4 common word combinations"],"ask":"one example of how to say it in a real everyday situation"}';
@@ -162,7 +180,7 @@ async function geminiTTS(text) {
   let lastErr;
   for (const m of TTS) {
     const body = { contents: [{ parts: [{ text }] }], generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Kore' } } } } };
-    let r; try { r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + m + ':generateContent', { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body) }); } catch (e) { throw new Error('NET'); }
+    let r; try { r = await gfetch('https://generativelanguage.googleapis.com/v1beta/models/' + m + ':generateContent', { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body) }); } catch (e) { lastErr = e; continue; }
     if (r.status === 404) { lastErr = new Error('MODEL'); continue; }
     if (r.status === 429) throw new Error('QUOTA');
     if (r.status === 400 || r.status === 403) { const j = await r.json().catch(() => ({})); if (/API key|API_KEY|permission/i.test(JSON.stringify(j))) throw new Error('BADKEY'); lastErr = new Error('MODEL'); continue; }
@@ -617,14 +635,16 @@ function vClips() {
   if (ui.cl) return vClipOne(ui.cl);
   const all = clAll();
   const rows = all.map(c => {
-    const dn = (c.segs || []).filter(s => (S.clipDone || {})[s.id]).length;
-    return '<div class="pstep" data-act="clopen" data-id="' + esc(c.id) + '"><div class="pnum">▶</div><div class="pbody"><div class="pname">' + esc(c.t || 'مقطع') + '</div><div class="pmeta">' + (c.segs || []).length + ' جملة' + ((c.segs || []).length ? ' · خلصت ' + dn : ' · لسه فاضي') + '</div></div></div>';
+    const segs = c.segs || [];
+    const dn = segs.filter(s => (S.clipDone || {})[s.id]).length;
+    const oldCl = segs.length && !segs.some(s => s.ph || s.say);
+    return '<div class="pstep" data-act="clopen" data-id="' + esc(c.id) + '"><div class="pnum">▶</div><div class="pbody"><div class="pname">' + esc(c.t || 'مقطع') + '</div><div class="pmeta">' + segs.length + ' جملة' + (segs.length ? ' · خلصت ' + dn : ' · لسه فاضي') + (oldCl ? ' · <span style="color:var(--warn)">جمل قديمة</span>' : '') + '</div></div></div>';
   }).join('');
-  return '<div class="card"><h2>مقاطع من أفلام ومسلسلات</h2><div class="mut">اختار مقطع جاهز، أو ضيف فيديو من يوتيوب: تشغّل، تدوس «من هنا» أول الجملة و«لحد هنا» آخرها، وتكتب الجملة ومعناها. بعدها تسمع وتقلّد وتسجل، والتطبيق يقارن كلامك بالجملة.<br>ولو عايز كل الكلام مرة واحدة: افتح المقطع ودوس «جرّب التحويل».</div>' +
+  return '<div class="card"><h2>مقاطع من أفلام ومسلسلات</h2><div class="mut">ضيف لينك فيديو من يوتيوب، وبعدها من جوه المقطع دوس «جرّب التحويل»: يجيبلك كل اللي اتقال مقسّم جمل، ومع كل جملة توقيتها وشكلها لما بتتقال. أو حدد الجملة بإيدك بـ«من هنا» و«لحد هنا» واكتبها. بعدها تسمع وتقلّد وتسجل، والتطبيق يقارن كلامك بالجملة.</div>' +
     '<div class="note">الفيديو بيتشغّل من يوتيوب نفسه، فالتطبيق مش بيقص الفيديو. إنت اللي بتحدد البداية والنهاية.</div>' +
     '<div class="row2"><button class="btn sec small" data-act="clexp">⬇ صدّر مقاطعي (ملف)</button><button class="btn sec small" data-act="climp">⬆ استورد ملف</button></div><input type="file" id="clfile" accept=".json,application/json" style="display:none"><div class="mut" id="climpmsg"></div>' +
     '<form id="clForm"><div class="mut">لينك يوتيوب</div><input name="u" dir="ltr" placeholder="https://www.youtube.com/watch?v=..." autocomplete="off"><div class="mut">اسم المقطع (اختياري)</div><input name="t" placeholder="مثال: مشهد من فيلم" autocomplete="off"><button class="btn">＋ أضيف مقطع</button></form></div>' +
-    '<div class="card"><h2>المقاطع (' + all.length + ')</h2>' + (rows || '<div class="mut">مفيش مقاطع.</div>') + '</div>';
+    '<div class="card"><h2>المقاطع (' + all.length + ')</h2>' + (rows || '<div class="mut">مفيش مقاطع لسه. الصق لينك فيديو يوتيوب في الخانة اللي فوق ودوس «＋ أضيف مقطع»، وبعدها من جوه المقطع دوس «جرّب التحويل» يجيبلك كل الكلام.</div>') + '</div>';
 }
 function vClipOne(id) {
   const c = clFind(id);
@@ -643,7 +663,7 @@ function vClipOne(id) {
       '<button class="btn small" style="width:100%;margin-top:8px;padding:11px" data-act="clnext" data-id="' + esc(s.id) + '">الجملة اللي بعدها ⏭</button>' +
       '<div style="text-align:center;margin-top:6px"><button class="btn del small" data-act="cldel" data-id="' + esc(s.id) + '">امسح الجملة</button></div></div>';
   }).join('');
-  return '<div class="card"><div class="row2"><button class="btn sec small" data-act="clback">→ كل المقاطع</button></div><h2>' + esc(c.t || 'مقطع') + '</h2><div class="mut">' + (c.note ? esc(c.note) : 'شغّل الفيديو، وبعدين حدد بداية ونهاية الجملة.') + '</div>' + (segs.length ? '' : '<div class="note">المقطع لسه فاضي. انزل تحت ودوس «🎬 جرّب التحويل» وهيجبلك كل اللي اتقال مقسّم جمل، بوقت البداية والنهاية لكل جملة.</div>') +
+  return '<div class="card"><div class="row2"><button class="btn sec small" data-act="clback">→ كل المقاطع</button></div><h2>' + esc(c.t || 'مقطع') + '</h2><div class="mut">' + (c.note ? esc(c.note) : 'شغّل الفيديو، وبعدين حدد بداية ونهاية الجملة.') + '</div>' + (segs.length ? '' : '<div class="note">المقطع لسه فاضي. انزل تحت ودوس «🎬 جرّب التحويل» وهيجبلك كل اللي اتقال مقسّم جمل، بوقت البداية والنهاية لكل جملة.</div>') + ((segs.length && !segs.some(s => s.ph || s.say)) ? '<div class="note">الجمل دي قديمة، مش فيها شكل الكلام. <button class="btn small" style="margin-top:8px" data-act="cltxfix">🔄 حدّثها</button><div class="mut" id="clfixmsg"></div></div>' : '') +
     '<div class="ytw"><div id="ytbox"></div></div>' +
     '<div class="mut" id="ytstate">بحمّل المشغل...</div>' +
     '<div class="row2"><button class="btn small" data-act="clmark" data-k="a">من هنا (بداية)</button><button class="btn small" data-act="clmark" data-k="b">لحد هنا (نهاية)</button></div>' +
@@ -682,12 +702,31 @@ async function genDaily() {
 }
 async function enrichOne(w) {
   const r = await gemini(`Explain this English item for me: "${w.w}". If it is a full sentence, put it in w unchanged and explain the key phrase. Reply with JSON ${WORD_SHAPE}`, SYS);
+  if (!r || !r.ar) throw new Error('EMPTY');
   Object.assign(w, { kind: r.kind, pos: r.pos, ar: r.ar, ex: r.ex || [], work: r.work, reg: r.reg, colloc: r.colloc || [], ask: r.ask, enriched: true });
 }
 async function enrichAll(msgEl) {
-  const todo = S.words.filter(w => !w.ar).slice(0, 12);
-  for (let i = 0; i < todo.length; i++) { msgEl.textContent = 'بشرح ' + (i + 1) + ' من ' + todo.length + '...'; try { await enrichOne(todo[i]); save(); } catch (e) { msgEl.textContent = aiErr(e); return; } }
-  render();
+  if (ui.enriching) return;
+  const missing = S.words.filter(w => !w.ar);
+  if (!missing.length) { render(); return; }
+  ui.enriching = 1;
+  const todo = missing.slice(0, 20), total = missing.length;
+  for (let i = 0; i < todo.length; i++) {
+    if (msgEl) msgEl.textContent = 'بشرح ' + (i + 1) + ' من ' + todo.length + (total > todo.length ? ' · فاضل ' + (total - i - 1) + ' بعدهم' : '') + '...';
+    try { await enrichOne(todo[i]); save(); }
+    catch (e) {
+      ui.enriching = 0; render();
+      const el = document.getElementById('enMsg');
+      const got = todo.slice(0, i).filter(w => w.ar).length;
+      if (el) el.textContent = aiErr(e) + (got ? ' اتشرح ' + got + ' لحد دلوقتي، والباقي هيكمل لما تدوس «اشرحهم» تاني.' : '');
+      return;
+    }
+    if (i < todo.length - 1) await new Promise(r => setTimeout(r, 1400));
+  }
+  ui.enriching = 0; render();
+  const left = S.words.filter(w => !w.ar).length;
+  const el = document.getElementById('enMsg');
+  if (el) el.textContent = left ? 'شرحت ' + todo.length + '، وفاضل ' + left + '. دوس «اشرحهم» تاني وهيكمل من هنا.' : '';
 }
 async function makeStory() {
   const src = ui.src || 'today'; let ws = src === 'today' ? todayWords() : src === 'recent' ? S.words.slice(-15) : S.words.slice().sort(() => Math.random() - .5).slice(0, 20);
@@ -754,6 +793,17 @@ document.addEventListener('click', async e => {
     ui.txbusy = 0; ui.tx = res;
     const bx2 = document.getElementById('cltxbox'); if (bx2) bx2.innerHTML = txInner(c);
     return;
+  }
+  if (act === 'cltxfix') {
+    const c = clFind(ui.cl); if (!c || !c.vid) return;
+    const msg = document.getElementById('clfixmsg');
+    t.disabled = true; if (msg) msg.textContent = 'بحوّل الفيديو... ممكن ياخد من ٢٠ لـ ٦٠ ثانية. سيب الشاشة مفتوحة.';
+    let res;
+    try { res = await gemYT('https://www.youtube.com/watch?v=' + c.vid); }
+    catch (e) { t.disabled = false; if (msg) msg.textContent = txErr(e); return; }
+    const mine = clMine(); let tgt = mine.filter(x => x.id === c.id)[0];
+    if (!tgt) { tgt = { id: 'u' + Date.now(), t: c.t || 'مقطع من يوتيوب', vid: c.vid, segs: [] }; mine.push(tgt); }
+    tgt.segs = res.segs.slice(); save(); ui.tx = null; ui.cl = tgt.id; render(); window.scrollTo(0, 0); return;
   }
   if (act === 'cltxplay') { const tx = ui.tx; if (!tx || !tx.segs) return; const s = tx.segs[+t.dataset.id]; if (!s) return; if (!ytPlay(s.a, s.b, '')) { const bx = document.getElementById('cltxbox'); if (bx) bx.insertAdjacentHTML('beforeend', '<div class="mut">المشغل لسه بحمّل. استنى ثانية وجرب.</div>'); } return; }
   if (act === 'cltxsave') {
