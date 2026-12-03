@@ -123,10 +123,10 @@ function sayHTML(s, big) {
   return '<div dir="rtl" style="color:var(--warn);font-weight:600;font-size:' + (big ? 15 : 13) + 'px;margin:0 0 4px;opacity:.92">' + esc(s.say) + '</div>';
 }
 function sayNote(s) {
-  const bits = [];
-  if (s.stress) bits.push('التركيز على: <span dir="ltr"><b>' + esc(s.stress) + '</b></span>');
-  if (s.blend) bits.push('بيلزقوا: <span dir="ltr">' + esc(s.blend) + '</span>');
-  return bits.length ? '<div class="mut">' + bits.join(' · ') + '</div>' : '';
+  let o = '';
+  if (s.stress) o += '<div class="mut">التركيز على: <span dir="ltr"><b style="color:var(--warn)">' + esc(s.stress) + '</b></span></div>';
+  if (s.blend) o += '<div class="mut">بيلزقوا: <span dir="ltr">' + esc(s.blend) + '</span></div>';
+  return o;
 }
 function txErr(e) {
   const m = String((e && e.message) || e);
