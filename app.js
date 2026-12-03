@@ -40,6 +40,82 @@ function aiErr(e) {
   const t = { NOKEY: 'حط مفتاح Gemini الأول من تبويب الإعدادات.', BADKEY: 'المفتاح مش مقبول. انسخه كامل من Google AI Studio.', QUOTA: 'خلصت الحصة المجانية دلوقتي. استنى شوية وجرب تاني.', NET: 'مفيش نت أو الخدمة مش مفتوحة من شبكتك.', MODEL: 'الموديل مش متاح بالمفتاح ده حاليا.', EMPTY: 'الرد جه غير مفهوم. جرب تاني.', NOAZ: 'حط مفتاح Azure والمنطقة الأول من الإعدادات.', BADAZ: 'مفتاح Azure أو المنطقة غلط.', NOMIC: 'المتصفح مش واخد إذن الميكروفون. اسمح له من إعدادات الموقع.', NOSPEECH: 'مسمعتش صوت واضح. قرّب من الميكروفون وجرب تاني.' }[m];
   return t || 'حصلت مشكلة: ' + m.slice(0, 120);
 }
+// ---------- Gemini: سكريبت كامل من فيديو يوتيوب ----------
+const YT_PROMPT = 'Watch this video and write down everything that is said, in order. Split the speech into short sentences: one sentence per item, each a complete thought as spoken, about 5 to 15 words. Do not merge two sentences into one, do not summarise, do not skip anything. For every sentence give the start time and the end time in seconds from the beginning of the video, as numbers with decimals (for example 12.4). The end time must be bigger than the start time and must cover only that sentence. Ignore music, silence and anything that is not speech. Keep the exact English words that are spoken, no translation, no rewriting. If the video is longer than 12 minutes, transcribe only the first 12 minutes. Reply ONLY with JSON in exactly this shape: {"sentences":[{"en":"the sentence","a":12.4,"b":16.1}]}';
+function ytSec(v) {
+  if (typeof v === 'number') return v;
+  const s = String(v == null ? '' : v).trim(); if (!s) return NaN;
+  if (/^\d+(\.\d+)?$/.test(s)) return +s;
+  const p = s.split(':').map(x => parseFloat(x));
+  if (!p.length || p.some(x => !isFinite(x))) return NaN;
+  return p.reduce((t, x) => t * 60 + x, 0);
+}
+function ytSegs(d) {
+  const arr = Array.isArray(d) ? d : ((d && (d.sentences || d.segments || d.lines)) || []);
+  const out = [];
+  (Array.isArray(arr) ? arr : []).forEach(x => {
+    if (!x) return;
+    const en = String(x.en || x.text || x.s || '').replace(/\s+/g, ' ').trim();
+    const a = ytSec(x.a != null ? x.a : x.start), b = ytSec(x.b != null ? x.b : x.end);
+    if (!en || !isFinite(a) || !isFinite(b) || a < 0) return;
+    if (b <= a || b - a > 45) return;
+    out.push({ a: Math.round(a * 10) / 10, b: Math.round(b * 10) / 10, en: en });
+  });
+  out.sort((p, q) => p.a - q.a);
+  const t0 = Date.now().toString(36);
+  return out.map((s, i) => ({ id: 't' + t0 + i, a: s.a, b: s.b, en: s.en, ar: '', tip: '' }));
+}
+async function gemYT(url) {
+  const key = gkey(); if (!key) throw new Error('NOKEY');
+  let lastErr = new Error('MODEL');
+  const again = () => { const s = String(lastErr.message); return s.indexOf('CUT:') === 0 || s === 'EMPTY' || s === 'NOSENT'; };
+  for (const cap of [0, 720]) {
+    for (const m of MODELS) {
+      const parts = [{ file_data: { file_uri: url } }];
+      if (cap) parts[0].video_metadata = { start_offset: '0s', end_offset: cap + 's' };
+      parts.push({ text: YT_PROMPT });
+      const body = { contents: [{ role: 'user', parts: parts }], generationConfig: { responseMimeType: 'application/json', temperature: 0.1 } };
+      let r;
+      try { r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + m + ':generateContent', { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body) }); }
+      catch (e) { throw new Error('NET'); }
+      if (r.status === 404) { lastErr = new Error('MODEL'); continue; }
+      const j = await r.json().catch(() => ({}));
+      if (r.status === 400 || r.status === 403) {
+        const msg = String((j.error && j.error.message) || ('HTTP' + r.status)).replace(/\s+/g, ' ');
+        if (/api key|API_KEY|permission/i.test(msg)) throw new Error('BADKEY');
+        lastErr = new Error('BAD:' + msg.slice(0, 160)); break;
+      }
+      if (r.status === 429) throw new Error('QUOTA');
+      if (!r.ok) { lastErr = new Error('HTTP' + r.status); continue; }
+      const cand = (j.candidates || [])[0];
+      if (!cand) { const pf = j.promptFeedback || {}; lastErr = new Error(pf.blockReason ? 'REF:' + pf.blockReason : 'EMPTY'); break; }
+      const txt = ((cand.content && cand.content.parts) || []).filter(p => !p.thought && p.text).map(p => p.text).join('');
+      const clean = String(txt).trim().replace(/^```(?:json)?/i, '').replace(/```$/, '').trim();
+      let data = null;
+      try { data = JSON.parse(clean); } catch (e) { data = null; }
+      if (!data) { lastErr = new Error('CUT:' + (cand.finishReason || '?')); break; }
+      const segs = ytSegs(data);
+      if (!segs.length) { lastErr = new Error('NOSENT'); break; }
+      return { segs: segs, model: m, capped: !!cap };
+    }
+    if (!cap && !again()) break;
+  }
+  throw lastErr;
+}
+function txErr(e) {
+  const m = String((e && e.message) || e);
+  if (m === 'NOKEY') return 'مفيش مفتاح Gemini. حطه من تبويب الإعدادات الأول.';
+  if (m === 'BADKEY') return 'المفتاح مش مقبول للفيديو. اتأكد إنه من Google AI Studio ومفعّل.';
+  if (m === 'QUOTA') return 'خلصت الحصة المجانية دلوقتي. استنى شوية وجرب تاني.';
+  if (m === 'NET') return 'مفيش نت، أو جوجل مش مفتوحة من الشبكة اللي إنت عليها.';
+  if (m === 'MODEL') return 'الموديل مش متاح بالمفتاح ده.';
+  if (m.indexOf('REF:') === 0) return 'جوجل رفضت الفيديو (' + m.slice(4) + '). جرّب فيديو تاني.';
+  if (m.indexOf('CUT:') === 0) return 'الرد اتقطع قبل ما يخلص (' + m.slice(4) + '). جرّب فيديو أقصر أو أول ١٢ دقيقة بس.';
+  if (m === 'NOSENT') return 'رد بس مفيش جمل فيها توقيت. جرّب فيديو تاني.';
+  if (m === 'EMPTY') return 'الرد جه فاضي. جرّب تاني.';
+  if (m.indexOf('BAD:') === 0) return 'جوجل رفضت الطلب: ' + m.slice(4);
+  return 'حصلت مشكلة: ' + m.slice(0, 140);
+}
 const SYS = 'You are an English coach for an Egyptian Arabic speaker who wants natural, everyday American English for daily life (home, family, friends, shopping, food, travel, health, hobbies, social situations). Use natural American English. Explanations in simple Egyptian Arabic. Reply ONLY with JSON.';
 const WORD_SHAPE = '{"w":"word or phrase","kind":"word|phrasal|idiom|phrase","pos":"part of speech","ar":"short Egyptian Arabic meaning","ex":["2 natural everyday American example sentences"],"work":"one sentence in Egyptian Arabic: when and where in daily life you would say it (add a work note only if it is naturally a work word)","reg":"formal|neutral|casual|slang","colloc":["2-4 common word combinations"],"ask":"one example of how to say it in a real everyday situation"}';
 const TOPICS = ['family and home', 'friends and social plans', 'shopping and prices', 'food, cooking and restaurants', 'travel and transport', 'health and the doctor', 'weather and seasons', 'hobbies and free time', 'phone, apps and the internet', 'neighbors and the city', 'feelings and opinions', 'school and learning'];
@@ -389,7 +465,7 @@ const CLIPS = () => (window.CLIPS || []);
 const clMine = () => (S.clips = S.clips || []);
 const clAll = () => CLIPS().concat(clMine());
 const clFind = id => clAll().filter(c => c.id === id)[0];
-let ytPromise = null, ytP = null, ytTimer = null, ytVid = '', ytCurSeg = '';
+let ytPromise = null, ytP = null, ytTimer = null, ytVid = '', ytCurSeg = '', ytLastT = 0;
 function vidOf(u) { const m = String(u || '').match(/(?:v=|youtu\.be\/|embed\/|shorts\/)([A-Za-z0-9_-]{11})/); return m ? m[1] : ''; }
 function ensureYT() {
   if (window.YT && window.YT.Player) return Promise.resolve(true);
@@ -407,12 +483,15 @@ function ytMount(vid) {
   ensureYT().then(ok => {
     const box = document.getElementById('ytbox'); if (!box) return;
     if (!ok) { box.innerHTML = '<div class="mut" style="padding:14px">مشغل يوتيوب مش فاتح دلوقتي. اتأكد من النت وجرب تاني.</div>'; return; }
-    if (ytP && ytVid === vid && ytP.getPlayerState) return;
-    if (ytP && ytP.destroy) { try { ytP.destroy(); } catch (e) {} ytP = null; }
-    box.innerHTML = '';
+    let live = false;
+    try { live = !!(ytP && ytVid === vid && ytP.getIframe && document.body.contains(ytP.getIframe())); } catch (e) { live = false; }
+    if (live) return;
+    const keep = ytVid === vid ? ytLastT : 0;
+    if (ytP && ytP.destroy) { try { ytP.destroy(); } catch (e) {} }
+    ytP = null; box.innerHTML = '';
     const inner = document.createElement('div'); inner.id = 'ytinner'; box.appendChild(inner);
-    ytVid = vid;
-    ytP = new YT.Player('ytinner', { videoId: vid, playerVars: { playsinline: 1, rel: 0, origin: location.origin } });
+    ytVid = vid; ytLastT = keep;
+    ytP = new YT.Player('ytinner', { videoId: vid, playerVars: { playsinline: 1, rel: 0, origin: location.origin }, events: { onReady: ev => { try { if (keep > 1) ev.target.seekTo(keep, true); } catch (e) {} } } });
   });
 }
 function ytNow() { try { return (ytP && ytP.getCurrentTime) ? ytP.getCurrentTime() : 0; } catch (e) { return 0; } }
@@ -421,8 +500,8 @@ function ytPlay(a, b, segId) {
   ytCurSeg = segId || '';
   try {
     if (ytP.setPlaybackRate) { try { ytP.setPlaybackRate(S.clRate || 1); } catch (e) {} }
-    ytP.seekTo(a, true); ytP.playVideo(); clearInterval(ytTimer);
-    ytTimer = setInterval(() => { const t = ytNow(); if (t >= b) { clearInterval(ytTimer); try { ytP.pauseVideo(); } catch (e) {} clAfter(segId); } }, 250);
+    ytP.seekTo(a, true); ytP.playVideo(); clearInterval(ytTimer); ytLastT = a;
+    ytTimer = setInterval(() => { const t = ytNow(); ytLastT = t; if (t >= b) { clearInterval(ytTimer); try { ytP.pauseVideo(); } catch (e) {} clAfter(segId); } }, 250);
     return true;
   } catch (e) { return false; }
 }
@@ -495,6 +574,19 @@ function clErr(e) {
   if (m.indexOf('SR:') === 0) return 'التعرف على الكلام وقف (' + m.slice(3) + '). جرب تاني.';
   return 'حصلت مشكلة. جرب تاني.';
 }
+function txInner(c) {
+  if (ui.txbusy) return '<div class="mut">بحوّل الفيديو... ممكن ياخد من ٢٠ لـ ٦٠ ثانية. سيب الشاشة مفتوحة.</div>';
+  const tx = ui.tx && ui.tx.vid === c.vid ? ui.tx : null;
+  if (!tx) return '<button class="btn" data-act="cltx">🎬 جرّب التحويل</button><div class="mut">هيقرا الفيديو كله ويجيب كل الكلام مقسّم جمل، والتوقيت مع كل جملة.</div>';
+  if (tx.err) return '<button class="btn" data-act="cltx">🔄 جرّب تاني</button><div class="note" style="margin-top:10px">' + esc(tx.err) + '</div>' + (tx.raw && tx.raw !== tx.err ? '<div class="mut">الرد الأصلي: <span dir="ltr">' + esc(tx.raw.slice(0, 220)) + '</span></div>' : '');
+  const segs = tx.segs || [];
+  const dur = segs.length ? segs[segs.length - 1].b : 0;
+  const list = segs.slice(0, 8).map((s, i) => '<div class="pstep" data-act="cltxplay" data-id="' + i + '"><div class="pnum">▶</div><div class="pbody"><div class="pname" dir="ltr">' + esc(s.en) + '</div><div class="pmeta">' + tsec(s.a) + ' → ' + tsec(s.b) + '</div></div></div>').join('');
+  return '<div class="note"><b>وصل ' + segs.length + ' جملة</b> · آخر جملة بتخلص عند ' + tsec(dur) + ' · الموديل: <span dir="ltr">' + esc(tx.model || '') + '</span>' + (tx.capped ? ' · أول ١٢ دقيقة بس' : '') + '</div>' +
+    '<div class="mut">دوس على أي جملة تسمعها من الفيديو. لو بدايتها جاية قبل أو بعد الصوت، التوقيت محتاج ظبط صغير (في أزرار ±1ث بعد ما تحفظ).</div>' + list +
+    (segs.length > 8 ? '<div class="mut">...و' + (segs.length - 8) + ' جملة كمان.</div>' : '') +
+    '<button class="btn" data-act="cltxsave">💾 احفظ الـ' + segs.length + ' جملة في المقطع</button>';
+}
 function vClips() {
   if (ui.cl) return vClipOne(ui.cl);
   const all = clAll();
@@ -502,7 +594,7 @@ function vClips() {
     const dn = (c.segs || []).filter(s => (S.clipDone || {})[s.id]).length;
     return '<div class="pstep" data-act="clopen" data-id="' + esc(c.id) + '"><div class="pnum">▶</div><div class="pbody"><div class="pname">' + esc(c.t || 'مقطع') + '</div><div class="pmeta">' + (c.segs || []).length + ' جملة' + ((c.segs || []).length ? ' · خلصت ' + dn : ' · لسه فاضي') + '</div></div></div>';
   }).join('');
-  return '<div class="card"><h2>مقاطع من أفلام ومسلسلات</h2><div class="mut">اختار مقطع جاهز، أو ضيف فيديو من يوتيوب: تشغّل، تدوس «من هنا» أول الجملة و«لحد هنا» آخرها، وتكتب الجملة ومعناها. بعدها تسمع وتقلّد وتسجل، والتطبيق يقارن كلامك بالجملة.</div>' +
+  return '<div class="card"><h2>مقاطع من أفلام ومسلسلات</h2><div class="mut">اختار مقطع جاهز، أو ضيف فيديو من يوتيوب: تشغّل، تدوس «من هنا» أول الجملة و«لحد هنا» آخرها، وتكتب الجملة ومعناها. بعدها تسمع وتقلّد وتسجل، والتطبيق يقارن كلامك بالجملة.<br>ولو عايز كل الكلام مرة واحدة: افتح المقطع ودوس «جرّب التحويل».</div>' +
     '<div class="note">الفيديو بيتشغّل من يوتيوب نفسه، فالتطبيق مش بيقص الفيديو. إنت اللي بتحدد البداية والنهاية.</div>' +
     '<div class="row2"><button class="btn sec small" data-act="clexp">⬇ صدّر مقاطعي (ملف)</button><button class="btn sec small" data-act="climp">⬆ استورد ملف</button></div><input type="file" id="clfile" accept=".json,application/json" style="display:none"><div class="mut" id="climpmsg"></div>' +
     '<form id="clForm"><div class="mut">لينك يوتيوب</div><input name="u" dir="ltr" placeholder="https://www.youtube.com/watch?v=..." autocomplete="off"><div class="mut">اسم المقطع (اختياري)</div><input name="t" placeholder="مثال: مشهد من فيلم" autocomplete="off"><button class="btn">＋ أضيف مقطع</button></form></div>' +
@@ -534,6 +626,7 @@ function vClipOne(id) {
     '<div class="mut">معناها بالمصري</div><input id="clar" placeholder="المعنى" value="' + esc(S.clipAr || '') + '" autocomplete="off">' +
     '<div class="mut">ملاحظة نطق (اختياري)</div><input id="cltip" placeholder="مثال: خلي بالك من th" value="' + esc(S.clipTip || '') + '" autocomplete="off">' +
     '<button class="btn" data-act="clsave" data-id="' + esc(c.id) + '">💾 احفظ الجملة في المقطع</button><div class="mut" id="clmsg"></div></div>' +
+    '<div class="card"><h2>السكريبت الكامل من يوتيوب</h2><div class="mut">بدل ما تكتب الجمل بإيدك: دوس الزرار، والتطبيق يطلب من Gemini يسمع الفيديو ويكتب كل اللي اتقال مقسّم جمل، ومع كل جملة وقت بدايتها ونهايتها.</div><div id="cltxbox">' + txInner(c) + '</div></div>' +
     '<div class="card"><h2>جمل المقطع (' + segs.length + ')</h2><div class="mut">لكل جملة: اسمعها، قلّدها، سجل، وشوف النتيجة.</div></div>' + segHTML;
 }
 
@@ -625,6 +718,23 @@ document.addEventListener('click', async e => {
   if (act === 'clnudge') { const c = clFind(ui.cl), sg = (c && c.segs || []).filter(x => x.id === t.dataset.id)[0]; if (!sg) return; const k = t.dataset.k; sg[k] = Math.max(0, Math.round((sg[k] + (+t.dataset.v)) * 10) / 10); if (sg.b <= sg.a) sg.b = sg.a + 1; save(); const y = window.scrollY; render(); window.scrollTo(0, y); return; }
   if (act === 'cldel') { const c = clFind(ui.cl); if (!c) return; c.segs = (c.segs || []).filter(x => x.id !== t.dataset.id); save(); const y = window.scrollY; render(); window.scrollTo(0, y); return; }
   if (act === 'cldone') { S.clipDone = S.clipDone || {}; if (S.clipDone[t.dataset.id]) delete S.clipDone[t.dataset.id]; else S.clipDone[t.dataset.id] = 1; save(); const y = window.scrollY; render(); window.scrollTo(0, y); return; }
+  if (act === 'cltx') {
+    const c = clFind(ui.cl); if (!c || !c.vid) return;
+    ui.txbusy = 1; ui.tx = null;
+    const bx = document.getElementById('cltxbox'); if (bx) bx.innerHTML = txInner(c);
+    const res = await gemYT('https://www.youtube.com/watch?v=' + c.vid).then(r => Object.assign({ vid: c.vid }, r)).catch(e => ({ vid: c.vid, err: txErr(e), raw: String((e && e.message) || e) }));
+    ui.txbusy = 0; ui.tx = res;
+    const bx2 = document.getElementById('cltxbox'); if (bx2) bx2.innerHTML = txInner(c);
+    return;
+  }
+  if (act === 'cltxplay') { const tx = ui.tx; if (!tx || !tx.segs) return; const s = tx.segs[+t.dataset.id]; if (!s) return; if (!ytPlay(s.a, s.b, '')) { const bx = document.getElementById('cltxbox'); if (bx) bx.insertAdjacentHTML('beforeend', '<div class="mut">المشغل لسه بحمّل. استنى ثانية وجرب.</div>'); } return; }
+  if (act === 'cltxsave') {
+    const c = clFind(ui.cl), tx = ui.tx; if (!c || !tx || !tx.segs || !tx.segs.length) return;
+    if ((c.segs || []).length && !confirm('المقطع فيه ' + c.segs.length + ' جملة. أستبدلهم بالـ' + tx.segs.length + ' الجداد؟')) return;
+    const mine = clMine(); let tgt = mine.filter(x => x.id === c.id)[0];
+    if (!tgt) { tgt = { id: 'u' + Date.now(), t: c.t || 'مقطع من يوتيوب', vid: c.vid, segs: [] }; mine.push(tgt); }
+    tgt.segs = tx.segs.slice(); save(); ui.tx = null; ui.cl = tgt.id; render(); window.scrollTo(0, 0); return;
+  }
   if (act === 'clrec') { const c = clFind(ui.cl), sg = (c && c.segs || []).filter(x => x.id === t.dataset.id)[0]; if (!sg) return; const box = t.closest('.clbox'), say = box.querySelector('.clsay'), res = box.querySelector('.clres'); if (!clMicSupported()) { say.textContent = 'المتصفح ده مش بيدعم التعرف على الكلام. استخدم «قيّم بالذكاء الاصطناعي» أو جرب كروم.'; return; } t.disabled = true; t.textContent = '🎙 بتكلم...'; say.textContent = 'اتكلم دلوقتي بصوت واضح.'; try { const txt = await clListen(); res.innerHTML = clResultHTML(sg.en, txt); say.textContent = ''; } catch (err) { say.textContent = clErr(err); } t.disabled = false; t.textContent = '🎙 سجل وقيّم'; return; }
   if (act === 'clgem') { const c = clFind(ui.cl), sg = (c && c.segs || []).filter(x => x.id === t.dataset.id)[0]; if (!sg) return; const box = t.closest('.clbox'), say = box.querySelector('.clsay'), res = box.querySelector('.clres'); if (!rec) { try { await startRec(); } catch (err) { say.textContent = aiErr(err); return; } t.textContent = '⏹ وقف'; say.textContent = 'بسجل... اقرا الجملة وبعدين دوس وقف.'; return; } t.disabled = true; t.textContent = '...'; say.textContent = 'بحلل نطقك...'; try { const blob = await stopRec(); const nb = await assess(blob, sg.en); res.innerHTML = nb.gem ? renderGem(nb.gem) : renderAssess(nb); say.textContent = ''; } catch (err) { say.textContent = aiErr(err); } t.disabled = false; t.textContent = 'قيّم بالذكاء الاصطناعي'; return; }
   if (act === 'bl') { ui.bl = t.dataset.id; bShow(); window.scrollTo(0, 0); return; }
