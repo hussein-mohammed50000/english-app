@@ -41,7 +41,7 @@ function aiErr(e) {
   return t || 'حصلت مشكلة: ' + m.slice(0, 120);
 }
 // ---------- Gemini: سكريبت كامل من فيديو يوتيوب ----------
-const YT_PROMPT = 'Watch this video and write down everything that is said, in order. Split the speech into short sentences: one sentence per item, each a complete thought as spoken, about 5 to 15 words. Do not merge two sentences into one, do not summarise, do not skip anything. For every sentence give the start time and the end time in seconds from the beginning of the video, as numbers with decimals (for example 12.4). The end time must be bigger than the start time and must cover only that sentence. Ignore music, silence and anything that is not speech. Keep the exact English words that are spoken, no translation, no rewriting. If the video is longer than 12 minutes, transcribe only the first 12 minutes. Reply ONLY with JSON in exactly this shape: {"sentences":[{"en":"the sentence","a":12.4,"b":16.1}]}';
+const YT_PROMPT = 'Watch this video and write down everything that is said, in order. Split the speech into short sentences: one sentence per item, each a complete thought as spoken, about 5 to 15 words. Do not merge two sentences, do not summarise, do not skip anything. For every sentence give these fields: "en" = the exact English words that are spoken, no translation, no rewriting; "a" and "b" = the start and end time in seconds from the beginning of the video as numbers with decimals (for example 12.4), b bigger than a, covering only that sentence; "ph" = the sentence written in plain English letters the way it really sounds when spoken fast, like a pronunciation guide a learner can read out loud, so reductions, linking and swallowed sounds are written as they sound, not letter by letter, and the words that run together are joined with a hyphen. Example: "What are you doing" gives "wuddaya doin". "say" = the same spoken form written in Arabic letters exactly the way an Egyptian would read it out loud, example "واتـشا دُوين". "stress" = the one English word in the sentence that carries the main stress. "blend" = the group of English words that run together and how they sound, like "what are you → واتشا", or "" if nothing blends. Ignore music, silence and anything that is not speech. If the video is longer than 12 minutes, transcribe only the first 12 minutes. Reply ONLY with JSON in exactly this shape: {"sentences":[{"en":"the sentence","a":12.4,"b":16.1,"ph":"wuddaya doin","say":"واتـشا دُوين","stress":"doing","blend":"what are you → واتشا"}]}';
 function ytSec(v) {
   if (typeof v === 'number') return v;
   const s = String(v == null ? '' : v).trim(); if (!s) return NaN;
@@ -59,17 +59,21 @@ function ytSegs(d) {
     const a = ytSec(x.a != null ? x.a : x.start), b = ytSec(x.b != null ? x.b : x.end);
     if (!en || !isFinite(a) || !isFinite(b) || a < 0) return;
     if (b <= a || b - a > 45) return;
-    out.push({ a: Math.round(a * 10) / 10, b: Math.round(b * 10) / 10, en: en });
+    const ph = String(x.ph || x.phon || x.phonetic || '').replace(/\s+/g, ' ').trim();
+    const say = String(x.say || x.spoken || x.ar_say || '').replace(/\s+/g, ' ').trim();
+    const stress = String(x.stress || x.stressed || '').replace(/\s+/g, ' ').trim();
+    const blend = String(x.blend || x.links || '').replace(/\s+/g, ' ').trim();
+    out.push({ a: Math.round(a * 10) / 10, b: Math.round(b * 10) / 10, en: en, ph: ph, say: say, stress: stress, blend: blend });
   });
   out.sort((p, q) => p.a - q.a);
   const t0 = Date.now().toString(36);
-  return out.map((s, i) => ({ id: 't' + t0 + i, a: s.a, b: s.b, en: s.en, ar: '', tip: '' }));
+  return out.map((s, i) => ({ id: 't' + t0 + i, a: s.a, b: s.b, en: s.en, ph: s.ph, say: s.say, stress: s.stress, blend: s.blend, ar: '', tip: '' }));
 }
 async function gemYT(url) {
   const key = gkey(); if (!key) throw new Error('NOKEY');
   let lastErr = new Error('MODEL');
   const again = () => { const s = String(lastErr.message); return s.indexOf('CUT:') === 0 || s === 'EMPTY' || s === 'NOSENT'; };
-  for (const cap of [0, 720]) {
+  for (const cap of [0, 300]) {
     for (const m of MODELS) {
       const parts = [{ file_data: { file_uri: url } }];
       if (cap) parts[0].video_metadata = { start_offset: '0s', end_offset: cap + 's' };
@@ -101,6 +105,28 @@ async function gemYT(url) {
     if (!cap && !again()) break;
   }
   throw lastErr;
+}
+function hlStress(en, w) {
+  const t = esc(en); if (!w) return t;
+  const e = esc(w).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  try {
+    const re = new RegExp('(^|[^A-Za-z\'])(' + e + ')(?=[^A-Za-z\']|$)', 'i');
+    return t.replace(re, (m, p1, p2) => p1 + '<b style="color:var(--warn)">' + p2 + '</b>');
+  } catch (x) { return t; }
+}
+function phHTML(s, big) {
+  if (!s.ph) return '';
+  return '<div dir="ltr" style="color:var(--ac2);font-weight:700;font-size:' + (big ? 17 : 14) + 'px;margin:4px 0 1px">' + esc(s.ph) + '</div>';
+}
+function sayHTML(s, big) {
+  if (!s.say) return '';
+  return '<div dir="rtl" style="color:var(--warn);font-weight:600;font-size:' + (big ? 15 : 13) + 'px;margin:0 0 4px;opacity:.92">' + esc(s.say) + '</div>';
+}
+function sayNote(s) {
+  const bits = [];
+  if (s.stress) bits.push('التركيز على: <span dir="ltr"><b>' + esc(s.stress) + '</b></span>');
+  if (s.blend) bits.push('بيلزقوا: ' + esc(s.blend));
+  return bits.length ? '<div class="mut">' + bits.join(' · ') + '</div>' : '';
 }
 function txErr(e) {
   const m = String((e && e.message) || e);
@@ -581,8 +607,8 @@ function txInner(c) {
   if (tx.err) return '<button class="btn" data-act="cltx">🔄 جرّب تاني</button><div class="note" style="margin-top:10px">' + esc(tx.err) + '</div>' + (/^(BAD:|CUT:|HTTP|REF:)/.test(tx.raw || '') ? '<div class="mut">الرد الأصلي: <span dir="ltr">' + esc(tx.raw.slice(0, 220)) + '</span></div>' : '');
   const segs = tx.segs || [];
   const dur = segs.length ? segs[segs.length - 1].b : 0;
-  const list = segs.slice(0, 8).map((s, i) => '<div class="pstep" data-act="cltxplay" data-id="' + i + '"><div class="pnum">▶</div><div class="pbody"><div class="pname" dir="ltr">' + esc(s.en) + '</div><div class="pmeta">' + tsec(s.a) + ' → ' + tsec(s.b) + '</div></div></div>').join('');
-  return '<div class="note"><b>وصل ' + segs.length + ' جملة</b> · آخر جملة بتخلص عند ' + tsec(dur) + ' · الموديل: <span dir="ltr">' + esc(tx.model || '') + '</span>' + (tx.capped ? ' · أول ١٢ دقيقة بس' : '') + '</div>' +
+  const list = segs.slice(0, 8).map((s, i) => '<div class="pstep" data-act="cltxplay" data-id="' + i + '"><div class="pnum">▶</div><div class="pbody"><div class="pname" dir="ltr">' + hlStress(s.en, s.stress) + '</div>' + phHTML(s, 0) + sayHTML(s, 0) + sayNote(s) + '<div class="pmeta">' + tsec(s.a) + ' → ' + tsec(s.b) + '</div></div></div>').join('');
+  return '<div class="note"><b>وصل ' + segs.length + ' جملة</b> · آخر جملة بتخلص عند ' + tsec(dur) + ' · الموديل: <span dir="ltr">' + esc(tx.model || '') + '</span>' + (tx.capped ? ' · أول ٥ دقايق بس' : '') + '</div>' +
     '<div class="mut">دوس على أي جملة تسمعها من الفيديو. لو بدايتها جاية قبل أو بعد الصوت، التوقيت محتاج ظبط صغير (في أزرار ±1ث بعد ما تحفظ).</div>' + list +
     (segs.length > 8 ? '<div class="mut">...و' + (segs.length - 8) + ' جملة كمان.</div>' : '') +
     '<button class="btn" data-act="cltxsave">💾 احفظ الـ' + segs.length + ' جملة في المقطع</button>';
@@ -609,7 +635,7 @@ function vClipOne(id) {
     const dn = (S.clipDone || {})[s.id];
     return '<div class="card" id="seg-' + esc(s.id) + '"><div class="row2"><button class="btn small" data-act="clplay" data-id="' + esc(s.id) + '">▶ اسمع الجملة</button><button class="btn sec small" data-act="cldone" data-id="' + esc(s.id) + '">' + (dn ? '✓ خلصتها' : 'علّم إني خلصتها') + '</button></div>' +
 
-      '<div class="ex" dir="ltr" style="font-size:19px;font-weight:700;margin:8px 0">' + esc(s.en) + '</div><div class="ar">' + esc(s.ar || '') + '</div>' +
+      '<div class="ex" dir="ltr" style="font-size:19px;font-weight:700;margin:8px 0">' + hlStress(s.en, s.stress) + '</div>' + phHTML(s, 1) + sayHTML(s, 1) + sayNote(s) + '<div class="ar">' + esc(s.ar || '') + '</div>' +
       (s.tip ? '<div class="note">💡 ' + esc(s.tip) + '</div>' : '') +
       '<div class="mut">من ' + tsec(s.a) + ' لـ ' + tsec(s.b) + '</div>' +
       '<div class="clbox" data-id="' + esc(s.id) + '"><div class="row2"><button class="btn small" data-act="clrec" data-id="' + esc(s.id) + '">🎙 سجل وقيّم</button><button class="btn sec small" data-act="clgem" data-id="' + esc(s.id) + '">قيّم بالذكاء الاصطناعي</button></div><div class="mut clsay"></div><div class="clres"></div></div>' +
@@ -626,7 +652,7 @@ function vClipOne(id) {
     '<div class="mut">معناها بالمصري</div><input id="clar" placeholder="المعنى" value="' + esc(S.clipAr || '') + '" autocomplete="off">' +
     '<div class="mut">ملاحظة نطق (اختياري)</div><input id="cltip" placeholder="مثال: خلي بالك من th" value="' + esc(S.clipTip || '') + '" autocomplete="off">' +
     '<button class="btn" data-act="clsave" data-id="' + esc(c.id) + '">💾 احفظ الجملة في المقطع</button><div class="mut" id="clmsg"></div></div>' +
-    '<div class="card"><h2>السكريبت الكامل من يوتيوب</h2><div class="mut">بدل ما تكتب الجمل بإيدك: دوس الزرار، والتطبيق يطلب من Gemini يسمع الفيديو ويكتب كل اللي اتقال مقسّم جمل، ومع كل جملة وقت بدايتها ونهايتها.</div><div id="cltxbox">' + txInner(c) + '</div></div>' +
+    '<div class="card"><h2>السكريبت الكامل من يوتيوب</h2><div class="mut">بدل ما تكتب الجمل بإيدك: دوس الزرار، والتطبيق يطلب من Gemini يسمع الفيديو ويكتب كل اللي اتقال مقسّم جمل، ومع كل جملة وقتها، وشكلها لما بتتقال بسرعة (بالحروف الإنجليزية وبعدها بالعربي)، والكلمة اللي عليها التركيز، والكلمات اللي بتلزق في بعضها.</div><div id="cltxbox">' + txInner(c) + '</div></div>' +
     '<div class="card"><h2>جمل المقطع (' + segs.length + ')</h2><div class="mut">لكل جملة: اسمعها، قلّدها، سجل، وشوف النتيجة.</div></div>' + segHTML;
 }
 
