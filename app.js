@@ -515,19 +515,20 @@ function vClipOne(id) {
   const segHTML = segs.map(s => {
     const dn = (S.clipDone || {})[s.id];
     return '<div class="card" id="seg-' + esc(s.id) + '"><div class="row2"><button class="btn small" data-act="clplay" data-id="' + esc(s.id) + '">▶ اسمع الجملة</button><button class="btn sec small" data-act="cldone" data-id="' + esc(s.id) + '">' + (dn ? '✓ خلصتها' : 'علّم إني خلصتها') + '</button></div>' +
-      '<div class="mut">سرعة التشغيل</div><div class="seg">' + [1, 0.85, 0.75].map(r => '<button data-act="clrate" data-v="' + r + '" class="' + ((S.clRate || 1) === r ? 'on' : '') + '">' + r + 'x</button>').join('') + '</div>' +
-      '<div class="seg"><button data-act="clloop" class="' + (S.clLoop ? 'on' : '') + '">🔁 كرر الجملة</button><button data-act="clauto" class="' + (S.clAuto === false ? '' : 'on') + '">⏭ اللي بعدها تلقائي</button><button data-act="clnext" data-id="' + esc(s.id) + '">الجملة اللي بعدها</button></div>' +
+
       '<div class="ex" dir="ltr" style="font-size:19px;font-weight:700;margin:8px 0">' + esc(s.en) + '</div><div class="ar">' + esc(s.ar || '') + '</div>' +
       (s.tip ? '<div class="note">💡 ' + esc(s.tip) + '</div>' : '') +
       '<div class="mut">من ' + tsec(s.a) + ' لـ ' + tsec(s.b) + '</div>' +
       '<div class="clbox" data-id="' + esc(s.id) + '"><div class="row2"><button class="btn small" data-act="clrec" data-id="' + esc(s.id) + '">🎙 سجل وقيّم</button><button class="btn sec small" data-act="clgem" data-id="' + esc(s.id) + '">قيّم بالذكاء الاصطناعي</button></div><div class="mut clsay"></div><div class="clres"></div></div>' +
-      '<div class="row2" style="margin-top:8px"><button class="btn sec small" data-act="clnudge" data-id="' + esc(s.id) + '" data-k="a" data-v="-1">بداية −1ث</button><button class="btn sec small" data-act="clnudge" data-id="' + esc(s.id) + '" data-k="a" data-v="1">بداية +1ث</button><button class="btn sec small" data-act="clnudge" data-id="' + esc(s.id) + '" data-k="b" data-v="-1">نهاية −1ث</button><button class="btn sec small" data-act="clnudge" data-id="' + esc(s.id) + '" data-k="b" data-v="1">نهاية +1ث</button><button class="btn del small" data-act="cldel" data-id="' + esc(s.id) + '">امسح</button></div></div>';
+      '<div class="row2" style="margin-top:8px"><button class="btn sec small" data-act="clnudge" data-id="' + esc(s.id) + '" data-k="a" data-v="-1">بداية −1ث</button><button class="btn sec small" data-act="clnudge" data-id="' + esc(s.id) + '" data-k="a" data-v="1">بداية +1ث</button><button class="btn sec small" data-act="clnudge" data-id="' + esc(s.id) + '" data-k="b" data-v="-1">نهاية −1ث</button><button class="btn sec small" data-act="clnudge" data-id="' + esc(s.id) + '" data-k="b" data-v="1">نهاية +1ث</button><button class="btn sec small" data-act="clnext" data-id="' + esc(s.id) + '">الجملة اللي بعدها ⏭</button><button class="btn del small" data-act="cldel" data-id="' + esc(s.id) + '">امسح</button></div></div>';
   }).join('');
   return '<div class="card"><div class="row2"><button class="btn sec small" data-act="clback">→ كل المقاطع</button></div><h2>' + esc(c.t || 'مقطع') + '</h2><div class="mut">' + (c.note ? esc(c.note) : 'شغّل الفيديو، وبعدين حدد بداية ونهاية الجملة.') + '</div>' +
     '<div class="ytw"><div id="ytbox"></div></div>' +
     '<div class="mut" id="ytstate">بحمّل المشغل...</div>' +
     '<div class="row2"><button class="btn small" data-act="clmark" data-k="a">من هنا (بداية)</button><button class="btn small" data-act="clmark" data-k="b">لحد هنا (نهاية)</button></div>' +
     '<div class="mut">البداية: <b id="clA">' + tsec(a) + '</b> · النهاية: <b id="clB">' + tsec(b) + '</b>' + (b > a ? ' · المدة ' + Math.round(b - a) + ' ثانية' : '') + '</div>' +
+    '<div class="mut">سرعة التشغيل</div><div class="seg">' + [1, 0.85, 0.75].map(r => '<button data-act="clrate" data-v="' + r + '" class="' + ((S.clRate || 1) === r ? 'on' : '') + '">' + r + 'x</button>').join('') + '</div>' +
+    '<div class="seg"><button data-act="clloop" class="' + (S.clLoop ? 'on' : '') + '">🔁 كرر الجملة</button><button data-act="clauto" class="' + (S.clAuto === false ? '' : 'on') + '">⏭ اللي بعدها تلقائي</button></div>' +
     '<div class="mut">الجملة بالإنجليزي</div><input id="clen" dir="ltr" placeholder="الجملة زي ما اتقالت" value="' + esc(S.clipEn || '') + '" autocomplete="off">' +
     '<div class="mut">معناها بالمصري</div><input id="clar" placeholder="المعنى" value="' + esc(S.clipAr || '') + '" autocomplete="off">' +
     '<div class="mut">ملاحظة نطق (اختياري)</div><input id="cltip" placeholder="مثال: خلي بالك من th" value="' + esc(S.clipTip || '') + '" autocomplete="off">' +
