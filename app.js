@@ -12,7 +12,7 @@ const gkey = () => localStorage.getItem(GK) || '';
 const akey = () => localStorage.getItem(AK) || '';
 const aregion = () => localStorage.getItem(AR) || '';
 const L = s => `<bdi dir="ltr" class="en">${esc(s)}</bdi>`;
-let ui = { set: null, sname: '', bt: 'greet', bl: 'all', cvl: 'all', bn: false, lt: 'all', fresh: null, busy: '', msg: '', story: null, cur: null, review: null, filter: '', open: null, last: null };
+let ui = { set: null, sname: '', bt: 'greet', bl: 'all', cvl: 'all', cl: null, bn: false, lt: 'all', fresh: null, busy: '', msg: '', story: null, cur: null, review: null, filter: '', open: null, last: null };
 
 // ---------- Gemini text ----------
 const MODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'];
@@ -192,7 +192,7 @@ const due = () => S.words.filter(w => w.due <= today());
 const streak = () => { let n = 0; for (let i = 0; ; i++) { const d = S.days[addDays(-i)]; if (d && (d.words.length || d.sents.length)) n++; else if (i === 0) continue; else break; } return n; };
 
 // ---------- views ----------
-const TABS = [['plan', 'خطة'], ['today', 'اليوم'], ['bank', 'جمل'], ['conv', 'حوارات'], ['lib', 'مكتبة'], ['rev', 'مراجعة'], ['story', 'قصة'], ['me', 'إعدادات']];
+const TABS = [['plan', 'خطة'], ['today', 'اليوم'], ['bank', 'جمل'], ['conv', 'حوارات'], ['clips', 'مقاطع'], ['lib', 'مكتبة'], ['rev', 'مراجعة'], ['story', 'قصة'], ['me', 'إعدادات']];
 function nav() { $('#tabs').innerHTML = TABS.map(([k, n]) => `<button data-tab="${k}" class="${S.tab === k ? 'on' : ''}">${n}</button>`).join(''); }
 function wordCard(w, full) {
   return `<div class="wcard"><div class="wh"><div>${L(w.w)} <span class="kd">${KIND_AR[kindOf(w)]}</span>${kindOf(w) === 'word' ? ` <span class="mut">${esc(w.pos || '')}</span>` : ''}</div><div class="ar">${esc(w.ar || (w.enriched === false ? 'لسه من غير شرح' : ''))}</div></div>
@@ -384,10 +384,140 @@ function vConv() {
   return '<div class="card"><h2>حوارات كاملة</h2><div class="mut">حوار بين اتنين في كل موضوع: من أول «إزيك» لحد آخر الكلام. كل حوار مربوط بخطوة في الخطة، وبيتقّس من المبتدئ للمتقدم. اقروا بصوت عالي، واسمع أي جملة تحبها.</div><div class="prog"><div style="width:' + pc + '%"></div></div><div class="mut">خلصت ' + doneN + ' من ' + all.length + ' حوار</div></div><div class="card"><h2>الحوارات (' + list.length + ')</h2><div class="seg">' + [['all', 'الكل']].concat(LV.map((n, i) => [String(i), n])).map(([k, n]) => '<button data-act="cvl" data-id="' + k + '" class="' + (String(ui.cvl) === k ? 'on' : '') + '">' + n + '</button>').join('') + '</div>' + (rows || '<div class="mut">مفيش حوارات لسه.</div>') + '</div>';
 }
 
+// ---------- clips: مقاطع من أفلام ومسلسلات ----------
+const CLIPS = () => (window.CLIPS || []);
+const clMine = () => (S.clips = S.clips || []);
+const clAll = () => CLIPS().concat(clMine());
+const clFind = id => clAll().filter(c => c.id === id)[0];
+let ytPromise = null, ytP = null, ytTimer = null, ytVid = '';
+function vidOf(u) { const m = String(u || '').match(/(?:v=|youtu\.be\/|embed\/|shorts\/)([A-Za-z0-9_-]{11})/); return m ? m[1] : ''; }
+function ensureYT() {
+  if (window.YT && window.YT.Player) return Promise.resolve(true);
+  if (ytPromise) return ytPromise;
+  ytPromise = new Promise(res => {
+    const s = document.createElement('script'); s.src = 'https://www.youtube.com/iframe_api';
+    s.onload = () => { let n = 0; const t = setInterval(() => { n++; if (window.YT && window.YT.Player) { clearInterval(t); res(true); } else if (n > 40) { clearInterval(t); res(false); } }, 200); };
+    s.onerror = () => res(false);
+    document.head.appendChild(s);
+  });
+  return ytPromise;
+}
+function ytMount(vid) {
+  if (!vid) return;
+  ensureYT().then(ok => {
+    const box = document.getElementById('ytbox'); if (!box) return;
+    if (!ok) { box.innerHTML = '<div class="mut" style="padding:14px">مشغل يوتيوب مش فاتح دلوقتي. اتأكد من النت وجرب تاني.</div>'; return; }
+    if (ytP && ytVid === vid && ytP.getPlayerState) return;
+    if (ytP && ytP.destroy) { try { ytP.destroy(); } catch (e) {} ytP = null; }
+    box.innerHTML = '';
+    const inner = document.createElement('div'); inner.id = 'ytinner'; box.appendChild(inner);
+    ytVid = vid;
+    ytP = new YT.Player('ytinner', { videoId: vid, playerVars: { playsinline: 1, rel: 0, origin: location.origin } });
+  });
+}
+function ytNow() { try { return (ytP && ytP.getCurrentTime) ? ytP.getCurrentTime() : 0; } catch (e) { return 0; } }
+function ytPlay(a, b) {
+  if (!ytP || !ytP.seekTo) return false;
+  try {
+    ytP.seekTo(a, true); ytP.playVideo(); clearInterval(ytTimer);
+    ytTimer = setInterval(() => { const t = ytNow(); if (t >= b) { try { ytP.pauseVideo(); } catch (e) {} clearInterval(ytTimer); } }, 250);
+    return true;
+  } catch (e) { return false; }
+}
+function tsec(s) { const n = Math.max(0, Math.round(s)); return Math.floor(n / 60) + ':' + ('0' + (n % 60)).slice(-2); }
+const NUMW = { '0': 'zero', '1': 'one', '2': 'two', '3': 'three', '4': 'four', '5': 'five', '6': 'six', '7': 'seven', '8': 'eight', '9': 'nine', '10': 'ten', '11': 'eleven', '12': 'twelve', '13': 'thirteen', '14': 'fourteen', '15': 'fifteen', '16': 'sixteen', '17': 'seventeen', '18': 'eighteen', '19': 'nineteen', '20': 'twenty', '30': 'thirty', '40': 'forty', '50': 'fifty', '60': 'sixty' };
+function clNorm(s) {
+  let x = String(s || '').toLowerCase().replace(/[\u2018\u2019]/g, "'");
+  x = x.replace(/\bi'm\b/g, 'i am').replace(/\bcan't\b/g, 'can not').replace(/\bdon't\b/g, 'do not').replace(/\bdidn't\b/g, 'did not').replace(/\bwon't\b/g, 'will not').replace(/\bit's\b/g, 'it is').replace(/\bthat's\b/g, 'that is').replace(/\bwhat's\b/g, 'what is').replace(/\bi've\b/g, 'i have').replace(/\bi'll\b/g, 'i will').replace(/\byou're\b/g, 'you are').replace(/\bwe're\b/g, 'we are').replace(/\bthey're\b/g, 'they are').replace(/\bhe's\b/g, 'he is').replace(/\bshe's\b/g, 'she is').replace(/\bisn't\b/g, 'is not').replace(/\baren't\b/g, 'are not').replace(/\bwasn't\b/g, 'was not');
+  x = x.replace(/\b(\d+)\b/g, w => NUMW[w] || w);
+  return x.replace(/[^a-z0-9' ]+/g, ' ').replace(/\s+/g, ' ').trim();
+}
+function clWords(s) { return clNorm(s).split(' ').filter(Boolean); }
+function clScore(target, heard) {
+  const T = clWords(target), H = clWords(heard);
+  const n = T.length, m = H.length;
+  const dp = []; for (let i = 0; i <= n; i++) dp.push(new Array(m + 1).fill(0));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) dp[i][j] = T[i] === H[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+  let i = 0, j = 0; const hit = new Array(n).fill(false);
+  while (i < n && j < m) { if (T[i] === H[j]) { hit[i] = true; i++; j++; } else if (dp[i + 1][j] >= dp[i][j + 1]) i++; else j++; }
+  const ok = hit.filter(Boolean).length;
+  const pct = Math.round(ok * 100 / Math.max(1, n));
+  return { pct: pct, hit: hit, T: T, missing: T.filter((w, k) => !hit[k]) };
+}
+function clVerdict(p) { return p >= 90 ? ['good', 'زي الفيلم تقريبا'] : p >= 72 ? ['good', 'قريب أوي'] : p >= 45 ? ['mid', 'محتاج شغل'] : ['bad', 'لسه بعيد']; }
+function clResultHTML(target, heard) {
+  const r = clScore(target, heard), v = clVerdict(r.pct);
+  const words = r.T.map((w, k) => r.hit[k] ? '<span class="okw">' + esc(w) + '</span>' : '<span class="missw">' + esc(w) + '</span>').join(' ');
+  return '<div class="assess"><div class="scores"><div class="sc ' + v[0] + '" style="grid-column:1/-1"><b style="font-size:20px">' + v[1] + ' · ' + r.pct + '%</b><small>مقارنة كلامك بالجملة، مش درجة رسمية</small></div></div>' +
+    '<div class="note"><b>اللي سمعته منك:</b><br><span dir="ltr">' + esc(heard || '—') + '</span></div>' +
+    '<div class="note"><b>الكلمات:</b><br><span dir="ltr">' + words + '</span><div class="mut">الأحمر = مش ظهر في كلامك</div></div>' +
+    (r.missing.length ? '<div class="mut">جرّب تاني وركّز على: <span dir="ltr">' + esc(r.missing.slice(0, 6).join(' · ')) + '</span></div>' : '') + '</div>';
+}
+function clMicSupported() { return !!(window.SpeechRecognition || window.webkitSpeechRecognition); }
+function clListen() {
+  return new Promise((res, rej) => {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) return rej(new Error('NOSR'));
+    const r = new SR(); r.lang = 'en-US'; r.interimResults = false; r.maxAlternatives = 1; r.continuous = false;
+    let done = false;
+    r.onresult = e => { done = true; try { res(e.results[0][0].transcript); } catch (x) { rej(new Error('SRRES')); } };
+    r.onerror = e => { if (!done) { done = true; rej(new Error('SR:' + ((e && e.error) || 'error'))); } };
+    r.onend = () => { if (!done) { done = true; rej(new Error('SREND')); } };
+    try { r.start(); } catch (x) { rej(new Error('SRSTART')); }
+  });
+}
+function clErr(e) {
+  const m = String((e && e.message) || '');
+  if (m === 'NOSR') return 'المتصفح ده مش بيدعم التعرف على الكلام. استخدم «قيّم بالذكاء الاصطناعي» تحت، أو جرب كروم.';
+  if (m === 'SRSTART') return 'الميكروفون مش راضي يفتح. دوس تاني، ولو كرر اسمح للميكروفون من إعدادات الموقع.';
+  if (m.indexOf('SR:not-allowed') === 0 || m.indexOf('SR:service-not-allowed') === 0) return 'إذن الميكروفون مقفول. اسمح له من إعدادات الموقع في كروم.';
+  if (m.indexOf('SR:no-speech') === 0) return 'مسمعتش كلام. قرّب من الميكروفون واتكلم بوضوح.';
+  if (m.indexOf('SR:network') === 0) return 'التعرف على الكلام محتاج نت ومش لاقيه.';
+  if (m.indexOf('SR:') === 0) return 'التعرف على الكلام وقف (' + m.slice(3) + '). جرب تاني.';
+  return 'حصلت مشكلة. جرب تاني.';
+}
+function vClips() {
+  const all = clAll();
+  const rows = all.map(c => {
+    const dn = (c.segs || []).filter(s => (S.clipDone || {})[s.id]).length;
+    return '<div class="pstep" data-act="clopen" data-id="' + esc(c.id) + '"><div class="pnum">▶</div><div class="pbody"><div class="pname">' + esc(c.t || 'مقطع') + '</div><div class="pmeta">' + (c.segs || []).length + ' جملة' + ((c.segs || []).length ? ' · خلصت ' + dn : ' · لسه فاضي') + '</div></div></div>';
+  }).join('');
+  return '<div class="card"><h2>مقاطع من أفلام ومسلسلات</h2><div class="mut">اختار مقطع جاهز، أو ضيف فيديو من يوتيوب: تشغّل، تدوس «من هنا» أول الجملة و«لحد هنا» آخرها، وتكتب الجملة ومعناها. بعدها تسمع وتقلّد وتسجل، والتطبيق يقارن كلامك بالجملة.</div>' +
+    '<div class="note">الفيديو بيتشغّل من يوتيوب نفسه، فالتطبيق مش بيقص الفيديو. إنت اللي بتحدد البداية والنهاية.</div>' +
+    '<form id="clForm"><div class="mut">لينك يوتيوب</div><input name="u" dir="ltr" placeholder="https://www.youtube.com/watch?v=..." autocomplete="off"><div class="mut">اسم المقطع (اختياري)</div><input name="t" placeholder="مثال: مشهد من فيلم" autocomplete="off"><button class="btn">＋ أضيف مقطع</button></form></div>' +
+    '<div class="card"><h2>المقاطع (' + all.length + ')</h2>' + (rows || '<div class="mut">مفيش مقاطع.</div>') + '</div>';
+}
+function vClipOne(id) {
+  const c = clFind(id);
+  if (!c) { ui.cl = null; return vClips(); }
+  const segs = c.segs || [];
+  const a = S.clipA || 0, b = S.clipB || 0;
+  const segHTML = segs.map(s => {
+    const dn = (S.clipDone || {})[s.id];
+    return '<div class="card"><div class="row2"><button class="btn small" data-act="clplay" data-id="' + esc(s.id) + '">▶ اسمع الجملة</button><button class="btn sec small" data-act="cldone" data-id="' + esc(s.id) + '">' + (dn ? '✓ خلصتها' : 'علّم إني خلصتها') + '</button></div>' +
+      '<div class="ex" dir="ltr" style="font-size:19px;font-weight:700;margin:8px 0">' + esc(s.en) + '</div><div class="ar">' + esc(s.ar || '') + '</div>' +
+      (s.tip ? '<div class="note">💡 ' + esc(s.tip) + '</div>' : '') +
+      '<div class="mut">من ' + tsec(s.a) + ' لـ ' + tsec(s.b) + '</div>' +
+      '<div class="clbox" data-id="' + esc(s.id) + '"><div class="row2"><button class="btn small" data-act="clrec" data-id="' + esc(s.id) + '">🎙 سجل وقيّم</button><button class="btn sec small" data-act="clgem" data-id="' + esc(s.id) + '">قيّم بالذكاء الاصطناعي</button></div><div class="mut clsay"></div><div class="clres"></div></div>' +
+      '<div class="row2" style="margin-top:8px"><button class="btn sec small" data-act="clnudge" data-id="' + esc(s.id) + '" data-k="a" data-v="-1">بداية −1ث</button><button class="btn sec small" data-act="clnudge" data-id="' + esc(s.id) + '" data-k="a" data-v="1">بداية +1ث</button><button class="btn sec small" data-act="clnudge" data-id="' + esc(s.id) + '" data-k="b" data-v="-1">نهاية −1ث</button><button class="btn sec small" data-act="clnudge" data-id="' + esc(s.id) + '" data-k="b" data-v="1">نهاية +1ث</button><button class="btn del small" data-act="cldel" data-id="' + esc(s.id) + '">امسح</button></div></div>';
+  }).join('');
+  return '<div class="card"><div class="row2"><button class="btn sec small" data-act="clback">→ كل المقاطع</button></div><h2>' + esc(c.t || 'مقطع') + '</h2><div class="mut">' + (c.note ? esc(c.note) : 'شغّل الفيديو، وبعدين حدد بداية ونهاية الجملة.') + '</div>' +
+    '<div class="ytw"><div id="ytbox"></div></div>' +
+    '<div class="mut" id="ytstate">بحمّل المشغل...</div>' +
+    '<div class="row2"><button class="btn small" data-act="clmark" data-k="a">من هنا (بداية)</button><button class="btn small" data-act="clmark" data-k="b">لحد هنا (نهاية)</button></div>' +
+    '<div class="mut">البداية: <b id="clA">' + tsec(a) + '</b> · النهاية: <b id="clB">' + tsec(b) + '</b>' + (b > a ? ' · المدة ' + Math.round(b - a) + ' ثانية' : '') + '</div>' +
+    '<div class="mut">الجملة بالإنجليزي</div><input id="clen" dir="ltr" placeholder="الجملة زي ما اتقالت" value="' + esc(S.clipEn || '') + '" autocomplete="off">' +
+    '<div class="mut">معناها بالمصري</div><input id="clar" placeholder="المعنى" value="' + esc(S.clipAr || '') + '" autocomplete="off">' +
+    '<div class="mut">ملاحظة نطق (اختياري)</div><input id="cltip" placeholder="مثال: خلي بالك من th" value="' + esc(S.clipTip || '') + '" autocomplete="off">' +
+    '<button class="btn" data-act="clsave" data-id="' + esc(c.id) + '">💾 احفظ الجملة في المقطع</button><div class="mut" id="clmsg"></div></div>' +
+    '<div class="card"><h2>جمل المقطع (' + segs.length + ')</h2><div class="mut">لكل جملة: اسمعها، قلّدها، سجل، وشوف النتيجة.</div></div>' + segHTML;
+}
+
 function render() {
   nav(); $('#hdrDate').textContent = today();
   if (S.tab === 'bank' && !ui.bload) { const need = bCurIds().filter(i => !window.BANKD[i] && !bTried.has(i)); if (need.length) setTimeout(bShow, 0); }
-  $('#app').innerHTML = { plan: vPlan, today: vToday, lib: vLib, bank: vBank, conv: vConv, rev: vRev, story: vStory, me: vMe }[S.tab]() || vPlan();
+  $('#app').innerHTML = { plan: vPlan, today: vToday, lib: vLib, bank: vBank, conv: vConv, clips: vClips, rev: vRev, story: vStory, me: vMe }[S.tab]() || vPlan();
+  if (S.tab === 'clips' && ui.cl) { const c = clFind(ui.cl); if (c && c.vid) ytMount(c.vid); }
 }
 
 // ---------- AI actions ----------
@@ -457,6 +587,16 @@ document.addEventListener('click', async e => {
   if (act === 'pall') { ui.set = null; ui.sname = ''; ui.bt = 'all'; bShow(); window.scrollTo(0, 0); return; }
   if (act === 'bt') { ui.set = null; ui.sname = ''; ui.bt = t.dataset.id; bShow(); window.scrollTo(0, 0); return; }
   if (act === 'cvl') { ui.cvl = t.dataset.id; render(); window.scrollTo(0, 0); return; }
+  if (act === 'clopen') { ui.cl = t.dataset.id; S.clipA = 0; S.clipB = 0; S.clipEn = ''; S.clipAr = ''; S.clipTip = ''; render(); window.scrollTo(0, 0); return; }
+  if (act === 'clback') { ui.cl = null; render(); window.scrollTo(0, 0); return; }
+  if (act === 'clmark') { const k = t.dataset.k, v = Math.round(ytNow() * 10) / 10; if (k === 'a') S.clipA = v; else S.clipB = v; save(); const el = document.getElementById(k === 'a' ? 'clA' : 'clB'); if (el) el.textContent = tsec(v); const m = document.getElementById('clmsg'); if (m) m.textContent = (S.clipB > S.clipA) ? 'تمام، المدة ' + Math.round(S.clipB - S.clipA) + ' ثانية. اكتب الجملة واحفظ.' : 'حدد البداية والنهاية.'; return; }
+  if (act === 'clsave') { const c = clFind(t.dataset.id), en = (document.getElementById('clen') || {}).value || '', ar = (document.getElementById('clar') || {}).value || '', tp = (document.getElementById('cltip') || {}).value || '', m = document.getElementById('clmsg'); if (!en.trim()) { if (m) m.textContent = 'اكتب الجملة الأول.'; return; } if (!(S.clipB > S.clipA)) { if (m) m.textContent = 'حدد البداية والنهاية الأول (من هنا / لحد هنا).'; return; } c.segs = c.segs || []; c.segs.push({ id: 's' + Date.now(), a: S.clipA, b: S.clipB, en: en.trim(), ar: ar.trim(), tip: tp.trim() }); S.clipA = 0; S.clipB = 0; S.clipEn = ''; S.clipAr = ''; S.clipTip = ''; save(); render(); return; }
+  if (act === 'clplay') { const c = clFind(ui.cl), sg = (c && c.segs || []).filter(x => x.id === t.dataset.id)[0]; if (!sg) return; if (!ytPlay(sg.a, sg.b)) { const say = t.closest('.card').querySelector('.clsay'); if (say) say.textContent = 'المشغل لسه بحمّل. استنى ثانية وجرب.'; } return; }
+  if (act === 'clnudge') { const c = clFind(ui.cl), sg = (c && c.segs || []).filter(x => x.id === t.dataset.id)[0]; if (!sg) return; const k = t.dataset.k; sg[k] = Math.max(0, Math.round((sg[k] + (+t.dataset.v)) * 10) / 10); if (sg.b <= sg.a) sg.b = sg.a + 1; save(); const y = window.scrollY; render(); window.scrollTo(0, y); return; }
+  if (act === 'cldel') { const c = clFind(ui.cl); if (!c) return; c.segs = (c.segs || []).filter(x => x.id !== t.dataset.id); save(); const y = window.scrollY; render(); window.scrollTo(0, y); return; }
+  if (act === 'cldone') { S.clipDone = S.clipDone || {}; if (S.clipDone[t.dataset.id]) delete S.clipDone[t.dataset.id]; else S.clipDone[t.dataset.id] = 1; save(); const y = window.scrollY; render(); window.scrollTo(0, y); return; }
+  if (act === 'clrec') { const c = clFind(ui.cl), sg = (c && c.segs || []).filter(x => x.id === t.dataset.id)[0]; if (!sg) return; const box = t.closest('.clbox'), say = box.querySelector('.clsay'), res = box.querySelector('.clres'); if (!clMicSupported()) { say.textContent = 'المتصفح ده مش بيدعم التعرف على الكلام. استخدم «قيّم بالذكاء الاصطناعي» أو جرب كروم.'; return; } t.disabled = true; t.textContent = '🎙 بتكلم...'; say.textContent = 'اتكلم دلوقتي بصوت واضح.'; try { const txt = await clListen(); res.innerHTML = clResultHTML(sg.en, txt); say.textContent = ''; } catch (err) { say.textContent = clErr(err); } t.disabled = false; t.textContent = '🎙 سجل وقيّم'; return; }
+  if (act === 'clgem') { const c = clFind(ui.cl), sg = (c && c.segs || []).filter(x => x.id === t.dataset.id)[0]; if (!sg) return; const box = t.closest('.clbox'), say = box.querySelector('.clsay'), res = box.querySelector('.clres'); if (!rec) { try { await startRec(); } catch (err) { say.textContent = aiErr(err); return; } t.textContent = '⏹ وقف'; say.textContent = 'بسجل... اقرا الجملة وبعدين دوس وقف.'; return; } t.disabled = true; t.textContent = '...'; say.textContent = 'بحلل نطقك...'; try { const blob = await stopRec(); const nb = await assess(blob, sg.en); res.innerHTML = nb.gem ? renderGem(nb.gem) : renderAssess(nb); say.textContent = ''; } catch (err) { say.textContent = aiErr(err); } t.disabled = false; t.textContent = 'قيّم بالذكاء الاصطناعي'; return; }
   if (act === 'bl') { ui.bl = t.dataset.id; bShow(); window.scrollTo(0, 0); return; }
   if (act === 'bn') { ui.bn = !ui.bn; bShow(); return; }
   if (act === 'bdone') { S.bank = S.bank || {}; if (S.bank[t.dataset.id]) delete S.bank[t.dataset.id]; else S.bank[t.dataset.id] = 1; save(); const y = window.scrollY; render(); window.scrollTo(0, y); return; }
@@ -478,6 +618,7 @@ document.addEventListener('submit', async e => {
   e.preventDefault(); const f = e.target;
   if (f.id === 'gForm') { const k = f.k.value.trim(); if (!k) return; localStorage.setItem(GK, k); render(); }
   if (f.id === 'aForm') { const r = f.r.value.trim().toLowerCase(), k = f.k.value.trim(); if (r) localStorage.setItem(AR, r); if (k) localStorage.setItem(AK, k); render(); }
+  if (f.id === 'clForm') { const u = vidOf(f.u.value), nm = (f.t.value || '').trim(); if (!u) { alert('اللينك مش واضح. الصق لينك فيديو يوتيوب كامل.'); return; } const id = 'u' + Date.now(); clMine().push({ id: id, t: nm || 'مقطع من يوتيوب', vid: u, segs: [] }); S.clipA = 0; S.clipB = 0; save(); ui.cl = id; render(); window.scrollTo(0, 0); return; }
   if (f.id === 'addForm') {
     const v = f.w.value.trim(); if (!v) return; const m = $('#addMsg'); m.textContent = 'بشرح...';
     if (v.split(/\s+/).length > 3) { addSent(v, ''); save(); f.w.value = ''; render(); return; }
@@ -487,7 +628,7 @@ document.addEventListener('submit', async e => {
   }
 });
 document.addEventListener('change', e => { if (e.target.id === 'bsel') { ui.set = null; ui.sname = ''; ui.bt = e.target.value; bShow(); } });
-document.addEventListener('input', e => { if (e.target.id === 'q') { ui.filter = e.target.value; const p = e.target.selectionStart; render(); const q = $('#q'); q.focus(); q.setSelectionRange(p, p); } });
+document.addEventListener('input', e => { if (e.target.id === 'clen') { S.clipEn = e.target.value; return; } if (e.target.id === 'clar') { S.clipAr = e.target.value; return; } if (e.target.id === 'cltip') { S.clipTip = e.target.value; return; } if (e.target.id === 'q') { ui.filter = e.target.value; const p = e.target.selectionStart; render(); const q = $('#q'); q.focus(); q.setSelectionRange(p, p); } });
 document.addEventListener('change', e => {
   if (e.target.id === 'rs') { const f = e.target.files[0]; if (!f) return; f.text().then(t => { try { const o = JSON.parse(t); if (!Array.isArray(o.words)) throw 0; S = Object.assign(defaults(), o); save(); render(); } catch (x) { alert('الملف مش نسخة صحيحة.'); } }); }
 });

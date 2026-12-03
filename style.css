@@ -161,3 +161,10 @@ textarea{resize:vertical}
 .turn .en{font-size:15.5px;font-weight:600;line-height:1.4}
 .turn .ar{font-size:13px;color:#cfe9ff;margin-top:3px}
 .turn .sayb{margin-top:6px;padding:5px 10px;font-size:12px}
+
+/* clips */
+.ytw{position:relative;width:100%;aspect-ratio:16/9;background:#000;border-radius:14px;overflow:hidden;margin:8px 0}
+.ytw iframe,.ytw #ytinner{position:absolute;inset:0;width:100%;height:100%;border:0}
+.okw{color:#7ee0b8;font-weight:700}
+.missw{color:#ff8f8f;text-decoration:line-through}
+.clbox{margin-top:6px}
