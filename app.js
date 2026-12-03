@@ -477,6 +477,7 @@ function clErr(e) {
   return 'حصلت مشكلة. جرب تاني.';
 }
 function vClips() {
+  if (ui.cl) return vClipOne(ui.cl);
   const all = clAll();
   const rows = all.map(c => {
     const dn = (c.segs || []).filter(s => (S.clipDone || {})[s.id]).length;
