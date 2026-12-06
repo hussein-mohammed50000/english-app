@@ -168,3 +168,10 @@ textarea{resize:vertical}
 .okw{color:#7ee0b8;font-weight:700}
 .missw{color:#ff8f8f;text-decoration:line-through}
 .clbox{margin-top:6px}
+
+.txs{display:grid;gap:6px;margin:6px 0}
+.tx{background:rgba(255,255,255,.04);border-radius:8px;padding:6px 8px}
+.tt{font-size:11px;opacity:.7;display:block;margin-bottom:2px}
+.okc,.noc{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;margin:2px}
+.okc{background:rgba(52,211,153,.15);color:#6ee7b7}
+.noc{background:rgba(248,113,113,.15);color:#fca5a5}
