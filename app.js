@@ -688,7 +688,7 @@ function render() {
 // ---------- AI actions ----------
 const dLoad = () => new Promise(res => {
   if (window.DAILY && (window.DAILY.w || []).length) return res();
-  const sc = document.createElement('script'); sc.src = 'daily/index.js?v=1';
+  const sc = document.createElement('script'); sc.src = 'daily/index.js?v=2';
   sc.onload = sc.onerror = () => res(); document.head.appendChild(sc);
 });
 const dayNo = () => { const d = new Date(); return Math.floor(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000); };
