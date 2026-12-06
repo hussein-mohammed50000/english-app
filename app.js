@@ -384,7 +384,7 @@ const bTopicDone = id => Object.keys(S.bank || {}).filter(k => k.startsWith(id +
 const bTried = new Set();
 function bLoad(ids) {
   ids.forEach(i => bTried.add(i));
-  return Promise.all(ids.filter(id => !window.BANKD[id]).map(id => new Promise(res => { const s = document.createElement('script'); s.src = 'sents/' + id + '.js'; s.onload = s.onerror = () => res(); document.head.appendChild(s); })));
+  return Promise.all(ids.filter(id => !window.BANKD[id]).map(id => new Promise(res => { const s = document.createElement('script'); const tp = bIdx().find(t => t.id === id); s.src = 'sents/' + id + '.js?v=' + (tp ? tp.c : 0); s.onload = s.onerror = () => res(); document.head.appendChild(s); })));
 }
 function bItems(id) { return (window.BANKD[id] || []).map((x, i) => ({ id: id + '-' + (i + 1), tp: id, en: x[0], ar: x[1], lv: x[2] || 0 })); }
 const bCurIds = () => (ui.set && ui.set.length ? ui.set : (ui.bt === 'all' ? bIdx().map(t => t.id) : [ui.bt]));
@@ -852,6 +852,19 @@ document.addEventListener('change', e => {
   if (e.target.id === 'rs') { const f = e.target.files[0]; if (!f) return; f.text().then(t => { try { const o = JSON.parse(t); if (!Array.isArray(o.words)) throw 0; S = Object.assign(defaults(), o); save(); render(); } catch (x) { alert('الملف مش نسخة صحيحة.'); } }); }
 });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });
+// refresh the sentence index past a cached copy (GitHub Pages can hold sents/index.js)
+(async () => {
+  try {
+    const r = await fetch('sents/index.js?t=' + Date.now(), { cache: 'no-store' });
+    if (!r.ok) return;
+    const t = await r.text(), i = t.indexOf('='), j = t.lastIndexOf(';');
+    const A = JSON.parse(t.slice(i + 1, j));
+    if (!Array.isArray(A) || !A.length) return;
+    const sum = A.reduce((a, x) => a + (x.c || 0), 0);
+    if (A.length === bIdx().length && sum === bTotal()) return;
+    window.BANKIDX = A; render();
+  } catch (e) { }
+})();
 render();
 
 // ---------- tap any English word ----------
