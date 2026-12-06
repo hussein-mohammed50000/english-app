@@ -326,7 +326,7 @@ function vToday() {
   const twW = tw.filter(w => !isPhr(w)), twP = tw.filter(isPhr);
   const f = ui.fresh;
   return `<div class="card"><h2>النهاردة</h2><div class="stats"><div><b>${S.words.filter(w => !isPhr(w)).length}</b><small>كلمة</small></div><div><b>${S.words.filter(isPhr).length}</b><small>عبارة</small></div><div><b>${S.sents.length}</b><small>جملة</small></div><div><b>${dn}</b><small>للمراجعة</small></div><div><b>${streak()}</b><small>يوم ورا بعض</small></div></div></div>
-  <div class="card"><h2>كلمات وعبارات وجمل اليوم</h2><div class="mut">كل يوم 5 عناصر (كلمات وphrasal verbs وتعبيرات) و5 جمل، من مواضيع الحياة اليومية: بيت، أكل، سفر، تسوق، صحة، أصحاب. وكلهم بيتحفظوا في المكتبة تلقائي، ومش هيكرر اللي عندك.</div><button class="btn" data-act="gen" ${ui.busy ? 'disabled' : ''}>${ui.busy === 'gen' ? 'بجهز...' : 'هات كلمات وجمل النهاردة'}</button><div class="note" id="genMsg" ${ui.msg ? '' : 'hidden'}>${esc(ui.msg)}</div>
+  <div class="card"><h2>كلمات وعبارات وجمل اليوم</h2><div class="mut">كل يوم بالظبط: 5 كلمات + 5 عبارات (phrasal verbs وتعبيرات) + 5 جمل = 15 عنصر جديد، من مواضيع الحياة اليومية. بيتغيروا كل يوم، ومش هيكرر اللي عندك في المكتبة، ومش محتاج أي مفتاح.</div><button class="btn" data-act="gen" ${ui.busy ? 'disabled' : ''}>${ui.busy === 'gen' ? 'بجهز...' : 'هات كلمات وجمل النهاردة'}</button><div class="note" id="genMsg" ${ui.msg ? '' : 'hidden'}>${esc(ui.msg)}</div>
   ${f ? `<div class="note ok">✓ اتحفظ في المكتبة: ${f.w} كلمة، ${f.p} عبارة، ${f.s} جملة.<div class="row2"><button class="btn sec small" data-act="tolib" data-id="all">افتح المكتبة</button></div></div>` : ''}</div>
   ${twW.length ? `<div class="card"><h2>كلمات اليوم (${twW.length})</h2><div class="mut">✓ محفوظة في المكتبة › كلمات</div>${twW.map(w => `<div class="it" data-act="open" data-id="${w.id}">${ui.open === w.id ? wordCard(w, true) : wordCard(w, false)}</div>`).join('')}</div>` : ''}
   ${twP.length ? `<div class="card"><h2>عبارات اليوم (${twP.length})</h2><div class="mut">✓ محفوظة في المكتبة › عبارات و phrasal verbs</div>${twP.map(w => `<div class="it" data-act="open" data-id="${w.id}">${ui.open === w.id ? wordCard(w, true) : wordCard(w, false)}</div>`).join('')}</div>` : ''}
@@ -686,17 +686,51 @@ function render() {
 }
 
 // ---------- AI actions ----------
+const dLoad = () => new Promise(res => {
+  if (window.DAILY && (window.DAILY.w || []).length) return res();
+  const sc = document.createElement('script'); sc.src = 'daily/index.js?v=1';
+  sc.onload = sc.onerror = () => res(); document.head.appendChild(sc);
+});
+const dayNo = () => { const d = new Date(); return Math.floor(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000); };
+function pickN(list, start, n, used) {
+  const out = []; let i = start, guard = 0;
+  while (out.length < n && guard < list.length * 2) {
+    const it = list[((i % list.length) + list.length) % list.length];
+    const k = String(it[0]).toLowerCase();
+    if (!used.has(k)) { used.add(k); out.push(it); }
+    i++; guard++;
+  }
+  return out;
+}
 async function genDaily() {
   ui.busy = 'gen'; ui.msg = ''; render();
   try {
-    const have = S.words.map(w => w.w).slice(-150).join(', ');
-    const haveS = S.sents.map(s => s.t).slice(-30).join(' | ');
-    const tp = TOPICS.slice().sort(() => Math.random() - .5).slice(0, 5);
-    const r = await gemini(`Give me 5 NEW English items for everyday American life: exactly 2 single words (useful, not too rare), 2 phrasal verbs or common compound phrases (like "run out of", "figure out", "pick up", "make sense"), and 1 common American expression or idiom. Set "kind" for each: word, phrasal, phrase or idiom. Spread them over different everyday topics, for example: ${tp.join('; ')}. Daily-life vocabulary only: do NOT use call center, customer service, or office words (at most none). Avoid these items I already know: ${have || 'none'}.\nAlso give 5 NEW natural sentences a person would really say in daily life (one for each of these topics: ${tp.join('; ')}), B1 level, not copies of anything below. Avoid sentences like: ${haveS || 'none'}.\nReply with JSON {"words":[${WORD_SHAPE}],"sents":[{"t":"sentence","ar":"Egyptian Arabic meaning"}]}`, SYS);
-    const b = { w: S.words.length, p: 0, s: S.sents.length }; b.p = S.words.filter(isPhr).length; const bw = S.words.filter(w => !isPhr(w)).length;
-    (r.words || []).slice(0, 5).forEach(w => addWord(w)); (r.sents || []).slice(0, 5).forEach(s => addSent(s.t, s.ar)); save();
-    ui.fresh = { w: S.words.filter(w => !isPhr(w)).length - bw, p: S.words.filter(isPhr).length - b.p, s: S.sents.length - b.s };
-    ui.msg = 'اتضافوا للمكتبة. دوس على الكلمة تشوف الشرح.';
+    await dLoad();
+    const D = window.DAILY || {};
+    if (!(D.w || []).length || !(D.p || []).length) throw new Error('EMPTY');
+    const day = dayNo();
+    const usedW = new Set(S.words.map(w => String(w.w).toLowerCase()));
+    const usedS = new Set(S.sents.map(x => String(x.t).toLowerCase()));
+    const bw = S.words.filter(w => !isPhr(w)).length, bp = S.words.filter(isPhr).length, bs = S.sents.length;
+    pickN(D.w, day * 5, 5, usedW).forEach(it => addWord({ w: it[0], ar: it[1], kind: 'word', ex: [it[2]] }));
+    pickN(D.p, day * 7, 5, usedW).forEach(it => addWord({ w: it[0], ar: it[1], kind: 'phrasal', ex: [it[2]] }));
+    const idx = bIdx().filter(t => t.c > 2);
+    const got = [];
+    for (let i = 0; i < 5 && idx.length; i++) {
+      const t = idx[(((day * 3 + i * 7) % idx.length) + idx.length) % idx.length];
+      if (!window.BANKD[t.id]) await bLoad([t.id]);
+      const arr = window.BANKD[t.id] || [];
+      for (let k = 0; k < arr.length; k++) {
+        const row = arr[(((day * 11 + i * 13 + k) % arr.length) + arr.length) % arr.length];
+        const key = String(row[0]).toLowerCase();
+        if (!usedS.has(key)) { usedS.add(key); got.push(row); break; }
+      }
+    }
+    got.forEach(r => addSent(r[0], r[1]));
+    save();
+    const aw = S.words.filter(w => !isPhr(w)).length - bw, ap = S.words.filter(isPhr).length - bp, as2 = S.sents.length - bs;
+    ui.fresh = { w: aw, p: ap, s: as2 };
+    ui.msg = (aw + ap + as2) ? 'اتحفظوا في المكتبة. دوس على أي عنصر تشوف الشرح.' : 'عناصر النهاردة كانت عندك بالفعل. جرب بكرة.';
   } catch (e) { ui.msg = aiErr(e); }
   ui.busy = ''; render();
 }
