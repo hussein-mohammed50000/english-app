@@ -708,29 +708,41 @@ async function genDaily() {
     await dLoad();
     const D = window.DAILY || {};
     if (!(D.w || []).length || !(D.p || []).length) throw new Error('EMPTY');
-    const day = dayNo();
-    const usedW = new Set(S.words.map(w => String(w.w).toLowerCase()));
-    const usedS = new Set(S.sents.map(x => String(x.t).toLowerCase()));
-    const bw = S.words.filter(w => !isPhr(w)).length, bp = S.words.filter(isPhr).length, bs = S.sents.length;
-    pickN(D.w, day * 5, 5, usedW).forEach(it => addWord({ w: it[0], ar: it[1], kind: 'word', ex: [it[2]] }));
-    pickN(D.p, day * 7, 5, usedW).forEach(it => addWord({ w: it[0], ar: it[1], kind: 'phrasal', ex: [it[2]] }));
-    const idx = bIdx().filter(t => t.c > 2);
-    const got = [];
-    for (let i = 0; i < 5 && idx.length; i++) {
-      const t = idx[(((day * 3 + i * 7) % idx.length) + idx.length) % idx.length];
-      if (!window.BANKD[t.id]) await bLoad([t.id]);
-      const arr = window.BANKD[t.id] || [];
-      for (let k = 0; k < arr.length; k++) {
-        const row = arr[(((day * 11 + i * 13 + k) % arr.length) + arr.length) % arr.length];
-        const key = String(row[0]).toLowerCase();
-        if (!usedS.has(key)) { usedS.add(key); got.push(row); break; }
+    const dk = today();
+    const day = S.days[dk] || (S.days[dk] = { words: [], sents: [] });
+    if (!day.pack) {
+      const usedW = new Set(S.words.map(w => String(w.w).toLowerCase()));
+      const usedS = new Set(S.sents.map(x => String(x.t).toLowerCase()));
+      const dayN = dayNo();
+      const pw = pickN(D.w, dayN * 5, 5, usedW).map(x => x[0]);
+      const pp = pickN(D.p, dayN * 7, 5, usedW).map(x => x[0]);
+      const ps = [];
+      const idx = bIdx().filter(t => t.c > 2);
+      for (let i = 0; i < 5 && idx.length; i++) {
+        const t = idx[(((dayN * 3 + i * 7) % idx.length) + idx.length) % idx.length];
+        if (!window.BANKD[t.id]) await bLoad([t.id]);
+        const arr = window.BANKD[t.id] || [];
+        for (let k = 0; k < arr.length; k++) {
+          const row = arr[(((dayN * 11 + i * 13 + k) % arr.length) + arr.length) % arr.length];
+          const key = String(row[0]).toLowerCase();
+          if (!usedS.has(key)) { usedS.add(key); ps.push([t.id, arr.indexOf(row)]); break; }
+        }
       }
+      day.pack = { w: pw, p: pp, s: ps };
+      save();
     }
-    got.forEach(r => addSent(r[0], r[1]));
+    const bw = S.words.filter(w => !isPhr(w)).length, bp = S.words.filter(isPhr).length, bs = S.sents.length;
+    (day.pack.w || []).forEach(k => { const it = D.w.find(x => x[0] === k); if (it) addWord({ w: it[0], ar: it[1], kind: 'word', ex: [it[2]] }); });
+    (day.pack.p || []).forEach(k => { const it = D.p.find(x => x[0] === k); if (it) addWord({ w: it[0], ar: it[1], kind: 'phrasal', ex: [it[2]] }); });
+    for (const ref of (day.pack.s || [])) {
+      if (!window.BANKD[ref[0]]) await bLoad([ref[0]]);
+      const row = (window.BANKD[ref[0]] || [])[ref[1]];
+      if (row) addSent(row[0], row[1]);
+    }
     save();
     const aw = S.words.filter(w => !isPhr(w)).length - bw, ap = S.words.filter(isPhr).length - bp, as2 = S.sents.length - bs;
     ui.fresh = { w: aw, p: ap, s: as2 };
-    ui.msg = (aw + ap + as2) ? 'اتحفظوا في المكتبة. دوس على أي عنصر تشوف الشرح.' : 'عناصر النهاردة كانت عندك بالفعل. جرب بكرة.';
+    ui.msg = (aw + ap + as2) ? 'اتحفظوا في المكتبة. دوس على أي عنصر تشوف الشرح.' : 'عناصر النهاردة جاهزة عندك فوق. بكرة هيجي غيرها.';
   } catch (e) { ui.msg = aiErr(e); }
   ui.busy = ''; render();
 }
