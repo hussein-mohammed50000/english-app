@@ -316,7 +316,7 @@ const TABS = [['plan', 'خطة'], ['today', 'اليوم'], ['bank', 'جمل'], [
 function nav() { $('#tabs').innerHTML = TABS.map(([k, n]) => `<button data-tab="${k}" class="${S.tab === k ? 'on' : ''}">${n}</button>`).join(''); }
 function wordCard(w, full) {
   return `<div class="wcard"><div class="wh"><div>${L(w.w)} <span class="kd">${KIND_AR[kindOf(w)]}</span>${kindOf(w) === 'word' ? ` <span class="mut">${esc(w.pos || '')}</span>` : ''}</div><div class="ar">${esc(w.ar || (w.enriched === false ? 'لسه من غير شرح' : ''))}</div></div>
-  ${full ? `<div class="wb">${(w.ex || []).filter(e => !(w.tx && Object.values(w.tx).indexOf(e) > -1)).map(e => `<div class="ex">${L(e)}</div>${exAr(w, e) ? `<div class="ar exar">${esc(exAr(w, e))}</div>${recBlock('', e)}` : ''}`).join('')}${w.ask ? `<div class="mut">إزاي تقولها:</div><div class="ex">${L(w.ask)}</div>` : ''}${w.work ? `<div class="note">💡 ${esc(w.work)}${w.reg ? ' (' + esc({ formal: 'رسمي', neutral: 'عادي', casual: 'غير رسمي', slang: 'عامية' }[w.reg] || w.reg) + ')' : ''}</div>` : ''}${(w.colloc || []).length ? `<div class="mut">بتيجي مع:</div><div class="chipsx">${w.colloc.map(c => `<span>${L(c)}</span>`).join('')}</div>` : ''}${w.tx ? `<div class="mut">إزاي بتتقال في كل حالة:</div><div class="txs">${[['الماضي', w.tx.pa], ['المضارع', w.tx.pr], ['المستقبل', w.tx.fu], ['سؤال', w.tx.qu], ['نفي', w.tx.ne], ['تعجب', w.tx.ex]].filter(x => x[1]).map(x => `<div class="tx"><span class="tt">${x[0]}</span><div class="ex">${L(x[1])}</div>${exAr(w, x[1]) ? `<div class="ar exar">${esc(exAr(w, x[1]))}</div>` : ''}${recBlock('', x[1])}</div>`).join('')}</div>` : ''}${((w.good || []).length || (w.bad || []).length) ? `<div class="mut">بتنفع مع مين:</div><div class="chipsx">${(w.good || []).map(c => `<span class="okc">✓ ${esc(c)}</span>`).join('')}${(w.bad || []).map(c => `<span class="noc">✕ ${esc(c)}</span>`).join('')}</div>` : ''}${recBlock('', w.w)}<button class="btn del small" data-act="delw" data-id="${w.id}">امسح</button></div>` : ''}</div>`;
+  ${full ? `<div class="wb">${wSit(w.w) ? `<div class="wsit">بتتقال فين: ${esc(wSit(w.w))}</div>` : ''}${(w.ex || []).filter(e => !(w.tx && Object.values(w.tx).indexOf(e) > -1)).map(e => `<div class="ex">${L(e)}</div>${exAr(w, e) ? `<div class="ar exar">${esc(exAr(w, e))}</div>${recBlock('', e)}` : ''}`).join('')}${w.ask ? `<div class="mut">إزاي تقولها:</div><div class="ex">${L(w.ask)}</div>` : ''}${w.work ? `<div class="note">💡 ${esc(w.work)}${w.reg ? ' (' + esc({ formal: 'رسمي', neutral: 'عادي', casual: 'غير رسمي', slang: 'عامية' }[w.reg] || w.reg) + ')' : ''}</div>` : ''}${(w.colloc || []).length ? `<div class="mut">بتيجي مع:</div><div class="chipsx">${w.colloc.map(c => `<span>${L(c)}</span>`).join('')}</div>` : ''}${w.tx ? `<div class="mut">إزاي بتتقال في كل حالة:</div><div class="txs">${[['الماضي', w.tx.pa], ['المضارع', w.tx.pr], ['المستقبل', w.tx.fu], ['سؤال', w.tx.qu], ['نفي', w.tx.ne], ['تعجب', w.tx.ex]].filter(x => x[1]).map(x => `<div class="tx"><div class="txh"><span class="tt">${x[0]}</span>${exSit(x[1]) ? `<span class="sit">${esc(exSit(x[1]))}</span>` : ''}</div><div class="ex">${L(x[1])}</div>${exAr(w, x[1]) ? `<div class="ar exar">${esc(exAr(w, x[1]))}</div>` : ''}${recBlock('', x[1])}</div>`).join('')}</div>` : ''}${((w.good || []).length || (w.bad || []).length) ? `<div class="mut">بتنفع مع مين:</div><div class="chipsx">${(w.good || []).map(c => `<span class="okc">✓ ${esc(c)}</span>`).join('')}${(w.bad || []).map(c => `<span class="noc">✕ ${esc(c)}</span>`).join('')}</div>` : ''}${recBlock('', w.w)}<button class="btn del small" data-act="delw" data-id="${w.id}">امسح</button></div>` : ''}</div>`;
 }
 function sentCard(s, del) {
   return `<div class="sent"><div class="ex">${L(s.t)}</div><div class="ar">${esc(s.ar)}</div>${recBlock('', s.t)}${del ? `<button class="btn del small" data-act="dels" data-id="${s.id}">امسح</button>` : ''}</div>`;
@@ -686,16 +686,19 @@ function render() {
 }
 
 // ---------- AI actions ----------
-const xLoad = () => new Promise(res => {
-  if (window.EXAR) return res();
-  const sc = document.createElement('script'); sc.src = 'daily/exar.js?v=1';
+const infoLoad = () => new Promise(res => {
+  if (window.EXINFO) return res();
+  const sc = document.createElement('script'); sc.src = 'daily/exinfo.js?v=1';
   sc.onload = sc.onerror = () => res(); document.head.appendChild(sc);
 });
-const exAr = (w, s) => { const k = String(s || '').trim(); return (w && w.arx && w.arx[k]) || (window.EXAR || {})[k] || ''; };
+const exInfo = s => (window.EXINFO || {})[String(s || '').trim()] || {};
+const exAr = (w, s) => { const k = String(s || '').trim(); const a = w && w.arx && w.arx[k]; return (typeof a === 'string' && a) || exInfo(k).a || ''; };
+const exSit = s => exInfo(s).s || '';
+const wSit = k => (window.EXW || {})[String(k || '').toLowerCase()] || '';
 const dLoad = () => new Promise(res => {
-  if (window.DAILY && (window.DAILY.w || []).length) return xLoad().then(res);
+  if (window.DAILY && (window.DAILY.w || []).length) return infoLoad().then(res);
   const sc = document.createElement('script'); sc.src = 'daily/index.js?v=2';
-  sc.onload = sc.onerror = () => xLoad().then(res); document.head.appendChild(sc);
+  sc.onload = sc.onerror = () => infoLoad().then(res); document.head.appendChild(sc);
 });
 const dayNo = () => { const d = new Date(); return Math.floor(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000); };
 function pickN(list, start, n, used) {
@@ -714,8 +717,23 @@ function dWord(it, kind) {
     w: it[0], ar: it[1], kind, ex: [t[1] || t[0] || ''],
     tx: { pa: t[0] || '', pr: t[1] || '', fu: t[2] || '', qu: t[3] || '', ne: t[4] || '', ex: t[5] || '' },
     good: it[3] || [], bad: it[4] || [],
-    arx: t.reduce((o, s) => { const k = String(s || '').trim(); const a = (window.EXAR || {})[k]; if (k && a) o[k] = a; return o; }, {})
+    arx: t.reduce((o, s) => { const k = String(s || '').trim(); const a = (window.EXINFO || {})[k]; if (k && a && a.a) o[k] = a.a; return o; }, {})
   };
+}
+function dRefresh() {
+  const D = window.DAILY || {}; const all = (D.w || []).concat(D.p || []);
+  if (!all.length) return false;
+  const map = {}; all.forEach(it => { map[String(it[0]).toLowerCase()] = it; });
+  let n = 0;
+  S.words.forEach(w => {
+    const it = map[String(w.w).toLowerCase()]; if (!it) return;
+    const f = dWord(it, isPhr(w) ? 'phrasal' : 'word');
+    const sig = JSON.stringify([w.ar, w.tx, w.good, w.bad, w.arx]);
+    w.ar = f.ar; w.tx = f.tx; w.good = f.good; w.bad = f.bad; w.arx = f.arx;
+    if (JSON.stringify([w.ar, w.tx, w.good, w.bad, w.arx]) !== sig) n++;
+  });
+  if (n) save();
+  return n > 0;
 }
 async function genDaily() {
   ui.busy = 'gen'; ui.msg = ''; render();
@@ -953,4 +971,4 @@ document.addEventListener('click', e => {
   const w = wordAt(e.clientX, e.clientY); if (!w || w.length < 2 || !/[A-Za-z]/.test(w)) return;
   e.stopImmediatePropagation(); e.preventDefault(); openWs(w);
 }, true);
-xLoad().then(() => render());
+dLoad().then(() => { try { if (dRefresh()) render(); } catch (e) { } });
