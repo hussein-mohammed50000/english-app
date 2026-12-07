@@ -896,7 +896,7 @@ document.addEventListener('click', async e => {
   if (t.id === 'bk') { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(S)], { type: 'application/json' })); a.download = 'english-backup-' + today() + '.json'; a.click(); return; }
   const act = t.dataset.act;
   if (act === 'gen') return genDaily();
-  if (act === 'th') { const d0 = S.days[today()] || (S.days[today()] = { words: [], sents: [] }); d0.theme = t.dataset.id || ''; d0.pack = null; save(); return genDaily(); }
+  if (act === 'th') return genDaily(t.dataset.id || '');
   if (act === 'cvopen') { cOpen(t.dataset.id); return; }
   if (act === 'cvback') { ui.cv = null; render(); window.scrollTo(0, 0); return; }
   if (act === 'cvdone') { S.conv = S.conv || {}; if (S.conv[t.dataset.id]) delete S.conv[t.dataset.id]; else S.conv[t.dataset.id] = 1; save(); const y = window.scrollY; render(); window.scrollTo(0, y); return; }
