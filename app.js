@@ -688,7 +688,7 @@ function render() {
 // ---------- AI actions ----------
 const infoLoad = () => new Promise(res => {
   if (window.EXINFO) return res();
-  const sc = document.createElement('script'); sc.src = 'daily/exinfo.js?v=1';
+  const sc = document.createElement('script'); sc.src = 'daily/exinfo.js?v=2';
   sc.onload = sc.onerror = () => res(); document.head.appendChild(sc);
 });
 const exInfo = s => (window.EXINFO || {})[String(s || '').trim()] || {};
