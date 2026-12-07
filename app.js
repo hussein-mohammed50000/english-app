@@ -316,7 +316,7 @@ const TABS = [['plan', 'خطة'], ['today', 'اليوم'], ['bank', 'جمل'], [
 function nav() { $('#tabs').innerHTML = TABS.map(([k, n]) => `<button data-tab="${k}" class="${S.tab === k ? 'on' : ''}">${n}</button>`).join(''); }
 function wordCard(w, full) {
   return `<div class="wcard"><div class="wh"><div>${L(w.w)} <span class="kd">${KIND_AR[kindOf(w)]}</span>${kindOf(w) === 'word' ? ` <span class="mut">${esc(w.pos || '')}</span>` : ''}</div><div class="ar">${esc(w.ar || (w.enriched === false ? 'لسه من غير شرح' : ''))}</div></div>
-  ${full ? `<div class="wb">${wSit(w.w) ? `<div class="wsit">بتتقال فين: ${esc(wSit(w.w))}</div>` : ''}${(w.ex || []).filter(e => !(w.tx && Object.values(w.tx).indexOf(e) > -1)).map(e => `<div class="ex">${L(e)}</div>${exAr(w, e) ? `<div class="ar exar">${esc(exAr(w, e))}</div>${recBlock('', e)}` : ''}`).join('')}${w.ask ? `<div class="mut">إزاي تقولها:</div><div class="ex">${L(w.ask)}</div>` : ''}${w.work ? `<div class="note">💡 ${esc(w.work)}${w.reg ? ' (' + esc({ formal: 'رسمي', neutral: 'عادي', casual: 'غير رسمي', slang: 'عامية' }[w.reg] || w.reg) + ')' : ''}</div>` : ''}${(w.colloc || []).length ? `<div class="mut">بتيجي مع:</div><div class="chipsx">${w.colloc.map(c => `<span>${L(c)}</span>`).join('')}</div>` : ''}${w.tx ? `<div class="mut">إزاي بتتقال في كل حالة:</div><div class="txs">${[['الماضي', w.tx.pa], ['المضارع', w.tx.pr], ['المستقبل', w.tx.fu], ['سؤال', w.tx.qu], ['نفي', w.tx.ne], ['تعجب', w.tx.ex]].filter(x => x[1]).map(x => `<div class="tx"><div class="txh"><span class="tt">${x[0]}</span>${exSit(x[1]) ? `<span class="sit">${esc(exSit(x[1]))}</span>` : ''}</div><div class="ex">${L(x[1])}</div>${exAr(w, x[1]) ? `<div class="ar exar">${esc(exAr(w, x[1]))}</div>` : ''}${recBlock('', x[1])}</div>`).join('')}</div>` : ''}${((w.good || []).length || (w.bad || []).length) ? `<div class="mut">بتنفع مع مين:</div><div class="chipsx">${(w.good || []).map(c => `<span class="okc">✓ ${esc(c)}</span>`).join('')}${(w.bad || []).map(c => `<span class="noc">✕ ${esc(c)}</span>`).join('')}</div>` : ''}${recBlock('', w.w)}<button class="btn del small" data-act="delw" data-id="${w.id}">امسح</button></div>` : ''}</div>`;
+  ${full ? `<div class="wb">${(w.wsit || wSit(w.w)) ? `<div class="wsit">بتتقال فين: ${esc(w.wsit || wSit(w.w))}</div>` : ''}${(w.ex || []).filter(e => !(w.tx && Object.values(w.tx).indexOf(e) > -1)).map(e => `<div class="ex">${L(e)}</div>${exAr(w, e) ? `<div class="ar exar">${esc(exAr(w, e))}</div>${recBlock('', e)}` : ''}`).join('')}${w.ask ? `<div class="mut">إزاي تقولها:</div><div class="ex">${L(w.ask)}</div>` : ''}${w.work ? `<div class="note">💡 ${esc(w.work)}${w.reg ? ' (' + esc({ formal: 'رسمي', neutral: 'عادي', casual: 'غير رسمي', slang: 'عامية' }[w.reg] || w.reg) + ')' : ''}</div>` : ''}${(w.colloc || []).length ? `<div class="mut">بتيجي مع:</div><div class="chipsx">${w.colloc.map(c => `<span>${L(c)}</span>`).join('')}</div>` : ''}${w.tx ? `<div class="mut">إزاي بتتقال في كل حالة:</div><div class="txs">${[['الماضي', w.tx.pa], ['المضارع', w.tx.pr], ['المستقبل', w.tx.fu], ['سؤال', w.tx.qu], ['نفي', w.tx.ne], ['تعجب', w.tx.ex]].filter(x => x[1]).map(x => { const sv = (w.sx && w.sx[x[1]]) || exSit(x[1]); return `<div class="tx"><div class="txh"><span class="tt">${x[0]}</span>${sv ? `<span class="sit">${esc(sv)}</span>` : ''}</div><div class="ex">${L(x[1])}</div>${exAr(w, x[1]) ? `<div class="ar exar">${esc(exAr(w, x[1]))}</div>` : ''}${recBlock('', x[1])}</div>`; }).join('')}</div>` : ''}${((w.good || []).length || (w.bad || []).length) ? `<div class="mut">بتنفع مع مين:</div><div class="chipsx">${(w.good || []).map(c => `<span class="okc">✓ ${esc(c)}</span>`).join('')}${(w.bad || []).map(c => `<span class="noc">✕ ${esc(c)}</span>`).join('')}</div>` : ''}${recBlock('', w.w)}<button class="btn del small" data-act="delw" data-id="${w.id}">امسح</button></div>` : ''}</div>`;
 }
 function sentCard(s, del) {
   return `<div class="sent"><div class="ex">${L(s.t)}</div><div class="ar">${esc(s.ar)}</div>${recBlock('', s.t)}${del ? `<button class="btn del small" data-act="dels" data-id="${s.id}">امسح</button>` : ''}</div>`;
@@ -325,8 +325,12 @@ function vToday() {
   const tw = todayWords(), ts = todaySents(), dn = due().length;
   const twW = tw.filter(w => !isPhr(w)), twP = tw.filter(isPhr);
   const f = ui.fresh;
+  const dT = S.days[today()] || {};
+  const curTh = themeOk(themeById(dT.theme)) ? themeById(dT.theme) : dayTheme();
+  const TL = themeList();
+  const thRow = TL.length ? `<div class="mut">موضوع النهاردة: <b>${esc(curTh ? curTh.n : '')}</b>${dT.theme ? ' · انت اللي اخترته' : ' · بيتغير لوحده كل يوم'}</div><div class="seg thseg"><button data-act="th" data-id="" class="${dT.theme ? '' : 'on'}">تلقائي</button>${TL.map(t => `<button data-act="th" data-id="${t.id}" class="${dT.theme === t.id ? 'on' : ''}">${esc(t.n)}</button>`).join('')}</div>` : '';
   return `<div class="card"><h2>النهاردة</h2><div class="stats"><div><b>${S.words.filter(w => !isPhr(w)).length}</b><small>كلمة</small></div><div><b>${S.words.filter(isPhr).length}</b><small>عبارة</small></div><div><b>${S.sents.length}</b><small>جملة</small></div><div><b>${dn}</b><small>للمراجعة</small></div><div><b>${streak()}</b><small>يوم ورا بعض</small></div></div></div>
-  <div class="card"><h2>كلمات وعبارات وجمل اليوم</h2><div class="mut">كل يوم بالظبط: 5 كلمات + 5 عبارات (phrasal verbs وتعبيرات) + 5 جمل = 15 عنصر جديد، من مواضيع الحياة اليومية. بيتغيروا كل يوم، ومش هيكرر اللي عندك في المكتبة، ومش محتاج أي مفتاح.</div><button class="btn" data-act="gen" ${ui.busy ? 'disabled' : ''}>${ui.busy === 'gen' ? 'بجهز...' : 'هات كلمات وجمل النهاردة'}</button><div class="note" id="genMsg" ${ui.msg ? '' : 'hidden'}>${esc(ui.msg)}</div>
+  <div class="card"><h2>كلمات وعبارات وجمل اليوم</h2><div class="mut">كل يوم بالظبط: 5 كلمات + 5 عبارات (phrasal verbs وتعبيرات) + 5 جمل = 15 عنصر جديد، وكل يوم موضوع واحد من مواضيع الحياة اليومية. بيتغيروا كل يوم، ومش هيكرر اللي عندك في المكتبة، ومش محتاج أي مفتاح.</div>${thRow}<button class="btn" data-act="gen" ${ui.busy ? 'disabled' : ''}>${ui.busy === 'gen' ? 'بجهز...' : 'هات كلمات وجمل النهاردة'}</button><div class="note" id="genMsg" ${ui.msg ? '' : 'hidden'}>${esc(ui.msg)}</div>
   ${f ? `<div class="note ok">✓ اتحفظ في المكتبة: ${f.w} كلمة، ${f.p} عبارة، ${f.s} جملة.<div class="row2"><button class="btn sec small" data-act="tolib" data-id="all">افتح المكتبة</button></div></div>` : ''}</div>
   ${twW.length ? `<div class="card"><h2>كلمات اليوم (${twW.length})</h2><div class="mut">✓ محفوظة في المكتبة › كلمات</div>${twW.map(w => `<div class="it" data-act="open" data-id="${w.id}">${ui.open === w.id ? wordCard(w, true) : wordCard(w, false)}</div>`).join('')}</div>` : ''}
   ${twP.length ? `<div class="card"><h2>عبارات اليوم (${twP.length})</h2><div class="mut">✓ محفوظة في المكتبة › عبارات و phrasal verbs</div>${twP.map(w => `<div class="it" data-act="open" data-id="${w.id}">${ui.open === w.id ? wordCard(w, true) : wordCard(w, false)}</div>`).join('')}</div>` : ''}
@@ -686,11 +690,27 @@ function render() {
 }
 
 // ---------- AI actions ----------
-const infoLoad = () => new Promise(res => {
-  if (window.EXINFO) return res();
-  const sc = document.createElement('script'); sc.src = 'daily/exinfo.js?v=2';
+const themeLoad = () => new Promise(res => {
+  if (window.THEMES) return res();
+  const sc = document.createElement('script'); sc.src = 'daily/themes.js?v=1';
   sc.onload = sc.onerror = () => res(); document.head.appendChild(sc);
 });
+const infoLoad = () => new Promise(res => {
+  if (window.EXINFO) return themeLoad().then(res);
+  const sc = document.createElement('script'); sc.src = 'daily/exinfo.js?v=2';
+  sc.onload = sc.onerror = () => themeLoad().then(res); document.head.appendChild(sc);
+});
+const themes = () => window.THEMES || [];
+const themeById = id => themes().filter(t => t.id === id)[0] || null;
+const themeOk = t => !!(t && (t.w || []).length >= 5 && (t.p || []).length >= 5);
+const themeList = () => themes().filter(themeOk);
+const dayTheme = () => { const T = themeList(); return T.length ? T[((dayNo() % T.length) + T.length) % T.length] : null; };
+function pickTheme() {
+  const d = S.days[today()] || {};
+  const t = d.theme ? themeById(d.theme) : null;
+  if (themeOk(t)) return t;
+  return dayTheme();
+}
 const exInfo = s => (window.EXINFO || {})[String(s || '').trim()] || {};
 const exAr = (w, s) => { const k = String(s || '').trim(); const a = w && w.arx && w.arx[k]; return (typeof a === 'string' && a) || exInfo(k).a || ''; };
 const exSit = s => exInfo(s).s || '';
@@ -712,61 +732,85 @@ function pickN(list, start, n, used) {
   return out;
 }
 function dWord(it, kind) {
-  const t = it[2] || [];
+  const t = it[2] || [], ax = it[6] || [], sx = it[7] || [];
   return {
     w: it[0], ar: it[1], kind, ex: [t[1] || t[0] || ''],
     tx: { pa: t[0] || '', pr: t[1] || '', fu: t[2] || '', qu: t[3] || '', ne: t[4] || '', ex: t[5] || '' },
-    good: it[3] || [], bad: it[4] || [],
-    arx: t.reduce((o, s) => { const k = String(s || '').trim(); const a = (window.EXINFO || {})[k]; if (k && a && a.a) o[k] = a.a; return o; }, {})
+    good: it[3] || [], bad: it[4] || [], wsit: it[5] || '',
+    arx: t.reduce((o, s, i) => { const k = String(s || '').trim(); const a = ax[i] || ((window.EXINFO || {})[k] || {}).a; if (k && a) o[k] = a; return o; }, {}),
+    sx: t.reduce((o, s, i) => { const k = String(s || '').trim(); const v = sx[i] || ((window.EXINFO || {})[k] || {}).s; if (k && v) o[k] = v; return o; }, {})
   };
 }
 function dRefresh() {
-  const D = window.DAILY || {}; const all = (D.w || []).concat(D.p || []);
+  const D = window.DAILY || {};
+  const TH = themes().reduce((a, t) => a.concat(t.w || [], t.p || []), []);
+  const all = (D.w || []).concat(D.p || [], TH);
   if (!all.length) return false;
   const map = {}; all.forEach(it => { map[String(it[0]).toLowerCase()] = it; });
   let n = 0;
   S.words.forEach(w => {
     const it = map[String(w.w).toLowerCase()]; if (!it) return;
     const f = dWord(it, isPhr(w) ? 'phrasal' : 'word');
-    const sig = JSON.stringify([w.ar, w.tx, w.good, w.bad, w.arx]);
-    w.ar = f.ar; w.tx = f.tx; w.good = f.good; w.bad = f.bad; w.arx = f.arx;
-    if (JSON.stringify([w.ar, w.tx, w.good, w.bad, w.arx]) !== sig) n++;
+    const sig = JSON.stringify([w.ar, w.tx, w.good, w.bad, w.arx, w.sx, w.wsit]);
+    w.ar = f.ar; w.tx = f.tx; w.good = f.good; w.bad = f.bad; w.arx = f.arx; w.sx = f.sx; w.wsit = f.wsit;
+    if (JSON.stringify([w.ar, w.tx, w.good, w.bad, w.arx, w.sx, w.wsit]) !== sig) n++;
   });
   if (n) save();
   return n > 0;
 }
-async function genDaily() {
+async function pickSents(topics, dayN, usedS, n) {
+  const out = [];
+  let idx = topics && topics.length ? bIdx().filter(t => topics.indexOf(t.id) > -1) : [];
+  if (!idx.length) idx = bIdx().filter(t => t.c > 2);
+  if (!idx.length) return out;
+  for (let i = 0; i < n; i++) {
+    const t = idx[(((dayN * 3 + i * 7) % idx.length) + idx.length) % idx.length];
+    if (!window.BANKD[t.id]) await bLoad([t.id]);
+    const arr = window.BANKD[t.id] || [];
+    for (let k = 0; k < arr.length; k++) {
+      const row = arr[(((dayN * 11 + i * 13 + k) % arr.length) + arr.length) % arr.length];
+      const key = String(row[0]).toLowerCase();
+      if (!usedS.has(key)) { usedS.add(key); out.push([t.id, arr.indexOf(row)]); break; }
+    }
+  }
+  return out;
+}
+async function genDaily(forceTheme) {
   ui.busy = 'gen'; ui.msg = ''; render();
   try {
     await dLoad();
-    const D = window.DAILY || {};
-    if (!(D.w || []).length || !(D.p || []).length) throw new Error('EMPTY');
     const dk = today();
     const day = S.days[dk] || (S.days[dk] = { words: [], sents: [] });
+    if (typeof forceTheme === 'string') { day.theme = forceTheme; day.pack = null; save(); }
+    const th = pickTheme();
     if (!day.pack) {
       const usedW = new Set(S.words.map(w => String(w.w).toLowerCase()));
       const usedS = new Set(S.sents.map(x => String(x.t).toLowerCase()));
       const dayN = dayNo();
-      const pw = pickN(D.w, dayN * 5, 5, usedW).map(x => x[0]);
-      const pp = pickN(D.p, dayN * 7, 5, usedW).map(x => x[0]);
-      const ps = [];
-      const idx = bIdx().filter(t => t.c > 2);
-      for (let i = 0; i < 5 && idx.length; i++) {
-        const t = idx[(((dayN * 3 + i * 7) % idx.length) + idx.length) % idx.length];
-        if (!window.BANKD[t.id]) await bLoad([t.id]);
-        const arr = window.BANKD[t.id] || [];
-        for (let k = 0; k < arr.length; k++) {
-          const row = arr[(((dayN * 11 + i * 13 + k) % arr.length) + arr.length) % arr.length];
-          const key = String(row[0]).toLowerCase();
-          if (!usedS.has(key)) { usedS.add(key); ps.push([t.id, arr.indexOf(row)]); break; }
-        }
+      const D = window.DAILY || {};
+      let pw = [], pp = [], ps = [];
+      if (th) {
+        day.theme = th.id;
+        pw = pickN(th.w, dayN * 5, 5, usedW).map(x => x[0]);
+        pp = pickN(th.p, dayN * 7, 5, usedW).map(x => x[0]);
+        ps = await pickSents(th.t || [], dayN, usedS, 5);
+      } else {
+        if (!(D.w || []).length || !(D.p || []).length) throw new Error('EMPTY');
+        day.theme = '';
+        pw = pickN(D.w, dayN * 5, 5, usedW).map(x => x[0]);
+        pp = pickN(D.p, dayN * 7, 5, usedW).map(x => x[0]);
+        ps = await pickSents(null, dayN, usedS, 5);
       }
-      day.pack = { w: pw, p: pp, s: ps };
+      day.pack = { th: day.theme || '', w: pw, p: pp, s: ps };
       save();
     }
+    const packTh = themeById(day.pack.th);
+    const D = window.DAILY || {};
+    const srcW = packTh ? (packTh.w || []) : (D.w || []);
+    const srcP = packTh ? (packTh.p || []) : (D.p || []);
     const bw = S.words.filter(w => !isPhr(w)).length, bp = S.words.filter(isPhr).length, bs = S.sents.length;
-    (day.pack.w || []).forEach(k => { const it = D.w.find(x => x[0] === k); if (it) addWord(dWord(it, 'word')); });
-    (day.pack.p || []).forEach(k => { const it = D.p.find(x => x[0] === k); if (it) addWord(dWord(it, 'phrasal')); });
+    (day.pack.w || []).forEach(k => { const it = srcW.find(x => x[0] === k); if (it) addWord(dWord(it, 'word')); });
+    (day.pack.p || []).forEach(k => { const it = srcP.find(x => x[0] === k); if (it) addWord(dWord(it, 'phrasal')); });
     for (const ref of (day.pack.s || [])) {
       if (!window.BANKD[ref[0]]) await bLoad([ref[0]]);
       const row = (window.BANKD[ref[0]] || [])[ref[1]];
@@ -775,10 +819,12 @@ async function genDaily() {
     save();
     const aw = S.words.filter(w => !isPhr(w)).length - bw, ap = S.words.filter(isPhr).length - bp, as2 = S.sents.length - bs;
     ui.fresh = { w: aw, p: ap, s: as2 };
-    ui.msg = (aw + ap + as2) ? 'اتحفظوا في المكتبة. دوس على أي عنصر تشوف الشرح.' : 'عناصر النهاردة جاهزة عندك فوق. بكرة هيجي غيرها.';
+    const tn = packTh ? packTh.n : '';
+    ui.msg = (aw + ap + as2) ? ('اتحفظوا في المكتبة' + (tn ? ' · موضوع: ' + tn : '') + '. دوس على أي عنصر تشوف الشرح.') : 'عناصر النهاردة جاهزة عندك فوق. بكرة هيجي غيرها.';
   } catch (e) { ui.msg = aiErr(e); }
   ui.busy = ''; render();
 }
+
 async function enrichOne(w) {
   const r = await gemini(`Explain this English item for me: "${w.w}". If it is a full sentence, put it in w unchanged and explain the key phrase. Reply with JSON ${WORD_SHAPE}`, SYS);
   if (!r || !r.ar) throw new Error('EMPTY');
@@ -841,6 +887,7 @@ document.addEventListener('click', async e => {
   if (t.id === 'bk') { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(S)], { type: 'application/json' })); a.download = 'english-backup-' + today() + '.json'; a.click(); return; }
   const act = t.dataset.act;
   if (act === 'gen') return genDaily();
+  if (act === 'th') { const d0 = S.days[today()] || (S.days[today()] = { words: [], sents: [] }); d0.theme = t.dataset.id || ''; d0.pack = null; save(); return genDaily(); }
   if (act === 'cvopen') { cOpen(t.dataset.id); return; }
   if (act === 'cvback') { ui.cv = null; render(); window.scrollTo(0, 0); return; }
   if (act === 'cvdone') { S.conv = S.conv || {}; if (S.conv[t.dataset.id]) delete S.conv[t.dataset.id]; else S.conv[t.dataset.id] = 1; save(); const y = window.scrollY; render(); window.scrollTo(0, y); return; }
