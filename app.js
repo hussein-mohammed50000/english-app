@@ -305,7 +305,7 @@ function addWord(o) {
   const w = Object.assign({ id: uid(), w: k, added: today(), box: 0, due: today(), ex: [], colloc: [] }, o, { w: k });
   S.words.push(w); const d = S.days[today()] || (S.days[today()] = { words: [], sents: [] }); d.words.push(w.id); return w;
 }
-function addSent(t, ar) { t = String(t || '').trim(); if (!t || S.sents.find(x => x.t === t)) return; const s = { id: uid(), t, ar: ar || '', added: today() }; S.sents.push(s); (S.days[today()] || (S.days[today()] = { words: [], sents: [] })).sents.push(s.id); }
+function addSent(t, ar) { t = String(t || '').trim(); if (!t || S.sents.find(x => x.t === t)) return null; const s = { id: uid(), t, ar: ar || '', added: today() }; S.sents.push(s); (S.days[today()] || (S.days[today()] = { words: [], sents: [] })).sents.push(s.id); return s; }
 const todayWords = () => ((S.days[today()] || {}).words || []).map(id => S.words.find(w => w.id === id)).filter(Boolean);
 const todaySents = () => ((S.days[today()] || {}).sents || []).map(id => S.sents.find(w => w.id === id)).filter(Boolean);
 const due = () => S.words.filter(w => w.due <= today());
@@ -781,6 +781,14 @@ async function genDaily(forceTheme) {
     await dLoad();
     const dk = today();
     const day = S.days[dk] || (S.days[dk] = { words: [], sents: [] });
+    if (typeof forceTheme === 'string' && day.pack && day.pack.th !== forceTheme && day.pack.ids) {
+      const kw = new Set(day.pack.ids.w || []), ks = new Set(day.pack.ids.s || []);
+      S.words = S.words.filter(x => !(kw.has(x.id) && x.added === dk));
+      S.sents = S.sents.filter(x => !(ks.has(x.id) && x.added === dk));
+      day.words = (day.words || []).filter(id => !kw.has(id));
+      day.sents = (day.sents || []).filter(id => !ks.has(id));
+      day.pack = null;
+    }
     if (typeof forceTheme === 'string') { day.theme = forceTheme; day.pack = null; save(); }
     const th = pickTheme();
     if (!day.pack) {
@@ -809,12 +817,13 @@ async function genDaily(forceTheme) {
     const srcW = packTh ? (packTh.w || []) : (D.w || []);
     const srcP = packTh ? (packTh.p || []) : (D.p || []);
     const bw = S.words.filter(w => !isPhr(w)).length, bp = S.words.filter(isPhr).length, bs = S.sents.length;
-    (day.pack.w || []).forEach(k => { const it = srcW.find(x => x[0] === k); if (it) addWord(dWord(it, 'word')); });
-    (day.pack.p || []).forEach(k => { const it = srcP.find(x => x[0] === k); if (it) addWord(dWord(it, 'phrasal')); });
+    const pids = day.pack.ids || (day.pack.ids = { w: [], s: [] });
+    (day.pack.w || []).forEach(k => { const it = srcW.find(x => x[0] === k); if (it) { const w = addWord(dWord(it, 'word')); if (w && w.added === dk && pids.w.indexOf(w.id) < 0) pids.w.push(w.id); } });
+    (day.pack.p || []).forEach(k => { const it = srcP.find(x => x[0] === k); if (it) { const w = addWord(dWord(it, 'phrasal')); if (w && w.added === dk && pids.w.indexOf(w.id) < 0) pids.w.push(w.id); } });
     for (const ref of (day.pack.s || [])) {
       if (!window.BANKD[ref[0]]) await bLoad([ref[0]]);
       const row = (window.BANKD[ref[0]] || [])[ref[1]];
-      if (row) addSent(row[0], row[1]);
+      if (row) { const sv = addSent(row[0], row[1]); if (sv && sv.added === dk && pids.s.indexOf(sv.id) < 0) pids.s.push(sv.id); }
     }
     save();
     const aw = S.words.filter(w => !isPhr(w)).length - bw, ap = S.words.filter(isPhr).length - bp, as2 = S.sents.length - bs;
