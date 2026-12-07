@@ -183,3 +183,5 @@ textarea{resize:vertical}
 .okc,.noc{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;margin:2px}
 .okc{background:rgba(52,211,153,.15);color:#6ee7b7}
 .noc{background:rgba(248,113,113,.15);color:#fca5a5}
+.seg.thseg{flex-wrap:nowrap;overflow-x:auto;padding-bottom:6px;-webkit-overflow-scrolling:touch}
+.seg.thseg button{flex:0 0 auto;white-space:nowrap;font-size:13px;padding:8px 12px;border-radius:12px}
