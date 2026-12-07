@@ -1018,4 +1018,4 @@ document.addEventListener('click', e => {
   const w = wordAt(e.clientX, e.clientY); if (!w || w.length < 2 || !/[A-Za-z]/.test(w)) return;
   e.stopImmediatePropagation(); e.preventDefault(); openWs(w);
 }, true);
-dLoad().then(() => { try { if (dRefresh()) render(); } catch (e) { } });
+dLoad().then(() => { try { dRefresh(); } catch (e) { } render(); });
