@@ -174,6 +174,10 @@ textarea{resize:vertical}
 .tt{font-size:11px;opacity:.7;display:block;margin-bottom:2px}
 .tx .ex{margin:4px 0}
 .exar{font-size:13px;color:#cfe9ff;margin:2px 0 4px}
+.wsit{font-size:12.5px;color:#a9c7e8;background:rgba(96,165,250,.10);border-radius:8px;padding:6px 8px;margin:0 0 8px}
+.txh{display:flex;align-items:center;gap:6px;margin-bottom:2px}
+.txh .tt{margin-bottom:0}
+.sit{font-size:10px;background:rgba(96,165,250,.16);color:#93c5fd;padding:1px 7px;border-radius:999px}
 .tx .recbox{margin-top:4px}
 .tx .recbox .row2{display:flex;gap:6px}
 .okc,.noc{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;margin:2px}
