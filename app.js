@@ -692,8 +692,8 @@ function render() {
 // ---------- AI actions ----------
 const themeLoad = () => new Promise(res => {
   if (window.THEMES) return res();
-  const sc = document.createElement('script'); sc.src = 'daily/themes.js?v=1';
-  sc.onload = sc.onerror = () => res(); document.head.appendChild(sc);
+  const tag = () => { const sc = document.createElement('script'); sc.src = 'daily/themes.js?v=1'; sc.onload = sc.onerror = () => res(); document.head.appendChild(sc); };
+  fetch('daily/themes.js', { cache: 'reload' }).then(r => r.text()).then(t => { try { (new Function(t))(); } catch (e) { } if (window.THEMES) res(); else tag(); }).catch(tag);
 });
 const infoLoad = () => new Promise(res => {
   if (window.EXINFO) return themeLoad().then(res);
