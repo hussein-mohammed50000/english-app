@@ -168,30 +168,61 @@ const KIND_AR = { word: 'كلمة', phrasal: 'Phrasal verb', idiom: 'تعبير'
 const isPhr = w => kindOf(w) !== 'word';
 
 // ---------- Gemini TTS ----------
-const TTS = ['gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts'];
+const TTS = ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts'];
+const TTS_VOICES = [['Sulafat', 'دافي'], ['Achird', 'ودود'], ['Callirrhoe', 'هادي']];
+const TTS_STYLE = 'warm, natural, relaxed American English, like a friendly native speaker talking to a learner at a comfortable everyday pace';
+const ttsVoice = () => (TTS_VOICES.some(v => v[0] === S.ttsVoice) ? S.ttsVoice : 'Sulafat');
+const ttsKey = t => ttsVoice() + '|' + t;
 const audioCache = new Map(); let player = null;
 function pcmToWav(pcm, rate) {
   const b = new ArrayBuffer(44 + pcm.byteLength), v = new DataView(b), w = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
   w(0, 'RIFF'); v.setUint32(4, 36 + pcm.byteLength, true); w(8, 'WAVE'); w(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, pcm.byteLength, true);
   new Uint8Array(b, 44).set(new Uint8Array(pcm)); return b;
 }
+function ttsBlob(data, mimeType) {
+  const bin = atob(data), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+  if (u.length > 4 && String.fromCharCode(u[0], u[1], u[2], u[3]) === 'RIFF') return URL.createObjectURL(new Blob([u], { type: 'audio/wav' }));
+  const rm = /rate=(\d+)/.exec(mimeType || ''); const rate = rm ? +rm[1] : 24000;
+  return URL.createObjectURL(new Blob([pcmToWav(u.buffer, rate)], { type: 'audio/wav' }));
+}
+function ttsErr(r, j) {
+  const s = JSON.stringify(j || {});
+  if (r.status === 429 || /quota|RESOURCE_EXHAUSTED/i.test(s)) return 'QUOTA';
+  if (r.status === 400 && /API key not valid|API_KEY_INVALID|invalid api key/i.test(s)) return 'BADKEY';
+  return 'MODEL';
+}
+async function ttsIA(text, key, m) {
+  const body = {
+    model: m,
+    input: [{ type: 'user_input', content: [{ type: 'text', text, annotations: [{ type: 'speech_metadata', style: TTS_STYLE }] }] }],
+    response_format: { type: 'audio' },
+    generation_config: { speech_config: [{ voice: ttsVoice() }] }
+  };
+  const r = await gfetch('https://generativelanguage.googleapis.com/v1beta/interactions', { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body) });
+  if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(ttsErr(r, j)); }
+  const j = await r.json();
+  let part = null;
+  (j.steps || []).forEach(s => { ((s && s.content) || []).forEach(c => { if (c && c.data && String(c.type || 'audio').indexOf('audio') >= 0) part = c; }); });
+  if (!part && j.output_audio && j.output_audio.data) part = j.output_audio;
+  if (!part) throw new Error('EMPTY');
+  return ttsBlob(part.data, part.mime_type || part.mimeType);
+}
+async function ttsGC(text, key, m) {
+  const body = { contents: [{ parts: [{ text }] }], generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: ttsVoice() } } } } };
+  const r = await gfetch('https://generativelanguage.googleapis.com/v1beta/models/' + m + ':generateContent', { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body) });
+  if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(ttsErr(r, j)); }
+  const j = await r.json();
+  const part = ((j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || []).find(p => p.inlineData);
+  if (!part) throw new Error('EMPTY');
+  return ttsBlob(part.inlineData.data, part.inlineData.mimeType);
+}
 async function geminiTTS(text) {
   const key = gkey(); if (!key) throw new Error('NOKEY');
+  const stop = m => m === 'BUSY' || m === 'QUOTA' || m === 'BADKEY';
   let lastErr;
   for (const m of TTS) {
-    const body = { contents: [{ parts: [{ text }] }], generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Kore' } } } } };
-    let r; try { r = await gfetch('https://generativelanguage.googleapis.com/v1beta/models/' + m + ':generateContent', { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body) }); } catch (e) { if (e.message === 'BUSY') throw e; lastErr = e; continue; }
-    if (r.status === 404) { lastErr = new Error('MODEL'); continue; }
-    if (r.status === 429) throw new Error('QUOTA');
-    if (r.status === 400 || r.status === 403) { const j = await r.json().catch(() => ({})); if (/API key|API_KEY|permission/i.test(JSON.stringify(j))) throw new Error('BADKEY'); lastErr = new Error('MODEL'); continue; }
-    if (!r.ok) { lastErr = new Error('HTTP' + r.status); continue; }
-    const j = await r.json();
-    const part = ((j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || []).find(p => p.inlineData);
-    if (!part) { lastErr = new Error('EMPTY'); continue; }
-    const bin = atob(part.inlineData.data), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
-    if (String.fromCharCode(...u.slice(0, 4)) === 'RIFF') return URL.createObjectURL(new Blob([u], { type: 'audio/wav' }));
-    const rm = /rate=(\d+)/.exec(part.inlineData.mimeType || ''); const rate = rm ? +rm[1] : 24000;
-    return URL.createObjectURL(new Blob([pcmToWav(u.buffer, rate)], { type: 'audio/wav' }));
+    try { return await ttsIA(text, key, m); } catch (e) { if (stop(e.message)) throw e; lastErr = e; }
+    try { return await ttsGC(text, key, m); } catch (e) { if (stop(e.message)) throw e; lastErr = e; }
   }
   throw lastErr || new Error('MODEL');
 }
@@ -206,7 +237,7 @@ async function speak(text, noteId) {
   if (!gkey()) { if (!browserSpeak(text)) say('مفيش صوت متاح.'); else say('صوت المتصفح (حط مفتاح Gemini لصوت أحسن).'); return; }
   say('بجهز الصوت...');
   try {
-    let url = audioCache.get(text); if (!url) { url = await geminiTTS(text); audioCache.set(text, url); }
+    const ck = ttsKey(text); let url = audioCache.get(ck); if (!url) { url = await geminiTTS(text); audioCache.set(ck, url); }
     player = new Audio(url); await player.play(); say('');
   } catch (e) { if (browserSpeak(text)) say('صوت Gemini مش شغال (' + aiErr(e) + ') فشغلت صوت المتصفح.'); else say(aiErr(e)); }
 }
@@ -757,7 +788,8 @@ function lisSpeakTxt(txt, rate) {
     if (!('speechSynthesis' in window)) return res(false);
     try {
       const u = new SpeechSynthesisUtterance(txt); u.lang = 'en-US'; u.rate = rate || 1;
-      const v = speechSynthesis.getVoices().filter(x => x.lang && x.lang.toLowerCase().indexOf('en') === 0)[0]; if (v) u.voice = v;
+      const vs = speechSynthesis.getVoices().filter(x => x.lang && x.lang.toLowerCase().indexOf('en') === 0);
+      const v = vs.find(x => /natural|neural|enhanced|premium/i.test(x.name)) || vs.find(x => /Google US English/i.test(x.name)) || vs[0]; if (v) u.voice = v;
       let fin = false; const end = ok => { if (!fin) { fin = true; res(ok); } };
       u.onend = () => end(true); u.onerror = () => end(false);
       speechSynthesis.speak(u);
@@ -771,10 +803,23 @@ function lisSay(text) {
     const rate = lisRate();
     if (!gkey()) return lisSpeakTxt(txt, rate).then(res);
     const play = u => { try { lisAudio = new Audio(u); lisAudio.playbackRate = rate; lisAudio.onended = () => res(true); lisAudio.onerror = () => res(false); lisAudio.play().catch(() => res(false)); } catch (e) { res(false); } };
-    const cached = audioCache.get(txt);
+    const ck = ttsKey(txt), cached = audioCache.get(ck);
     if (cached) return play(cached);
-    geminiTTS(txt).then(u => { audioCache.set(txt, u); play(u); }).catch(() => { lisSpeakTxt(txt, rate).then(res); });
+    geminiTTS(txt).then(u => { audioCache.set(ck, u); play(u); }).catch(() => { lisSpeakTxt(txt, rate).then(res); });
   });
+}
+function lisSample() {
+  const c = lisFind(ui.lisId);
+  const txt = (c && c.s[0] && c.s[0][0]) || 'Honestly, I was not expecting that at all. Let me think about it for a minute.';
+  lisStop();
+  const st = ui.lis || (ui.lis = {}); st.err = '';
+  if (!gkey()) { st.err = 'من غير مفتاح Gemini الصوت بيبقى صوت المتصفح.'; render(); lisSpeakTxt(txt, lisRate()); return; }
+  st.err = 'بيجهز العينة...'; render();
+  geminiTTS(txt).then(u => {
+    st.err = ''; render();
+    const a = new Audio(u); lisAudio = a; a.playbackRate = lisRate();
+    a.onended = () => { render(); }; a.play().catch(() => { st.err = 'الصوت مش راضي يشتغل. جرب تاني.'; render(); });
+  }).catch(e => { st.err = aiErr(e); render(); });
 }
 async function lisPlay(from) {
   const c = lisFind(ui.lisId); if (!c) return;
@@ -855,6 +900,8 @@ function vLisOne(id) {
     + (st.playing ? '<button class="btn del" data-act="lisstop">⏸ وقف</button>' : '<button class="btn" data-act="lisplay">▶ ' + (st.done ? 'اسمع تاني من الأول' : 'اسمع المقطع') + '</button>')
     + (st.i > 0 && !st.playing ? '<button class="btn sec" data-act="lisplay" data-v="' + Math.max(0, st.i - 1) + '">من الجملة اللي وقفت عندها</button>' : '')
     + '<div class="mut" style="margin-top:8px">السرعة</div><div class="seg">' + [1, 0.85, 0.75].map(r => '<button data-act="lisrate" data-v="' + r + '" class="' + (lisRate() === r ? 'on' : '') + '">' + r + 'x</button>').join('') + '</div>'
+    + '<div class="mut" style="margin-top:8px">الصوت</div><div class="seg">' + TTS_VOICES.map(v => '<button data-act="lisvoice" data-v="' + v[0] + '" class="' + (ttsVoice() === v[0] ? 'on' : '') + '">' + v[1] + '</button>').join('') + '</div>'
+    + '<button class="btn sec small" data-act="listts" style="margin-top:8px">🎧 اسمع عينة الصوت</button>'
     + (st.err ? '<div class="note">' + esc(st.err) + '</div>' : '') + '</div>';
   h += '<div class="card"><h2>أسئلة الفهم</h2>'
     + (!open ? '<div class="note">الأسئلة بتفتح بعد ما تسمع المقطع كامل. دوس «اسمع المقطع» فوق.</div>' : c.q.map((q, i) => {
@@ -1632,6 +1679,8 @@ document.addEventListener('click', e => {
   if (a === 'lisplay') { lisPlay(t.dataset.v ? +t.dataset.v : 0); return; }
   if (a === 'lisstop') { lisStop(); render(); return; }
   if (a === 'lisrate') { S.lisRate = +t.dataset.v; save(); if (ui.lis && ui.lis.playing) { lisPlay(ui.lis.i); return; } render(); return; }
+  if (a === 'lisvoice') { S.ttsVoice = t.dataset.v; save(); lisSample(); return; }
+  if (a === 'listts') { lisSample(); return; }
   if (a === 'lisrev') { if (ui.lis) ui.lis.revealed = true; render(); return; }
   if (a === 'lisans') { const i = +t.dataset.i, v = +t.dataset.v; if (ui.lis && ui.lis.ans[i] == null) { ui.lis.ans[i] = v; render(); } return; }
   if (a === 'lisdone') { lisFinish(); return; }
