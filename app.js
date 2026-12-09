@@ -5,14 +5,14 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const today = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
 const uid = () => Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4);
-const defaults = () => ({ words: [], sents: [], days: {}, weak: {}, bank: {}, plan: {}, conv: {}, rv: {}, gram: {}, gx: {}, dayT: {}, wk: {}, wkH: {}, tab: 'day' });
+const defaults = () => ({ words: [], sents: [], days: {}, weak: {}, bank: {}, plan: {}, conv: {}, rv: {}, gram: {}, gx: {}, dayT: {}, wk: {}, wkH: {}, lis: {}, tab: 'day' });
 let S; try { S = Object.assign(defaults(), JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { S = defaults(); }
 const save = () => localStorage.setItem(KEY, JSON.stringify(S));
 const gkey = () => localStorage.getItem(GK) || '';
 const akey = () => localStorage.getItem(AK) || '';
 const aregion = () => localStorage.getItem(AR) || '';
 const L = s => `<bdi dir="ltr" class="en">${esc(s)}</bdi>`;
-let ui = { set: null, sname: '', bt: 'greet', bl: 'all', cvl: 'all', cl: null, bn: false, lt: 'all', fresh: null, busy: '', msg: '', story: null, cur: null, review: null, filter: '', open: null, last: null, wkopen: false };
+let ui = { set: null, sname: '', bt: 'greet', bl: 'all', cvl: 'all', cl: null, bn: false, lt: 'all', fresh: null, busy: '', msg: '', story: null, cur: null, review: null, filter: '', open: null, last: null, wkopen: false, lisId: null, lis: null };
 
 // ---------- Gemini text ----------
 const MODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'];
@@ -419,7 +419,7 @@ function vRevCard() {
 // ---------- خطة اليوم: بلان واحد بالترتيب ----------
 function dayT() {
   const d = S.dayT = S.dayT || {};
-  return { bank: d.bank || 20, rev: d.rev || 30, story: d.story !== 0, clip: d.clip !== 0, gram: d.gram !== 0, conv: d.conv !== 0 };
+  return { bank: d.bank || 20, rev: d.rev || 30, story: d.story !== 0, clip: d.clip !== 0, gram: d.gram !== 0, conv: d.conv !== 0, lis: d.lis !== 0 };
 }
 function daySnap() { const r = dayRec(); if (r.due0 == null) { r.due0 = rvDue().length; save(); } return r; }
 function dayStats() {
@@ -433,7 +433,7 @@ function dayStats() {
     convToday: Object.keys(S.conv || {}).filter(k => S.conv[k] === today()).length,
     clipToday: Object.keys(S.clipDone || {}).filter(k => S.clipDone[k] === today()).length,
     gramToday: Object.keys(S.gram || {}).filter(k => S.gram[k] === today()).length,
-    story: D.story ? 1 : 0, streak: streak()
+    story: D.story ? 1 : 0, lisToday: (D.lis || 0), streak: streak()
   };
 }
 function daySteps() {
@@ -441,6 +441,7 @@ function daySteps() {
   if (!rd) out.push({ k: 'new', n: 'جديد النهاردة', d: '٥ كلمات + ٥ عبارات + ٥ جمل من موضوع اليوم', got: Math.min(s.newItems, 15), tgt: 15 });
   const rvT = rd ? (s.due0 || 0) : Math.min(s.due0 || 0, 30);
   out.push({ k: 'rev', n: rd ? 'مراجعة الأسبوع' : 'مراجعة المستحق', d: !s.due0 ? 'مفيش مستحق — لو حبيت راجع بدري' : rd ? ('يوم المراجعة الخفيف: المستحق كله (' + s.due0 + ') من غير جديد') : (s.due0 > 30 ? 'المستحق ' + s.due0 + ' — هدف النهاردة جلسة واحدة (٣٠)' : 'المستحق النهاردة ' + s.due0 + ' عنصر'), got: Math.min(s.revN, rvT), tgt: rvT });
+  if (!rd && t.lis) out.push({ k: 'lis', n: 'مقطع استماع', d: 'اسمع من غير نص، وبعدين جاوب', got: Math.min(s.lisToday, 1), tgt: 1 });
   if (!rd && t.bank) out.push({ k: 'bank', n: 'جمل جديدة من المكتبة', d: 'علّم على جمل حفظتها من خطوتك', got: Math.min(s.bankToday, t.bank), tgt: t.bank });
   if (!rd && t.gram) out.push({ k: 'gram', n: 'قاعدة الأسبوع', d: 'اقرا القاعدة وافهم أمثلتها', got: Math.min(s.gramToday, 1), tgt: 1 });
   if (!rd && t.conv) out.push({ k: 'conv', n: 'حوار الأسبوع', d: 'اقرا الحوار كامل بصوت عالي', got: Math.min(s.convToday, 1), tgt: 1 });
@@ -472,10 +473,11 @@ function wkStats(w) {
     const c = CV.filter(k => S.conv[k] === d).length;
     const cl = CL.filter(k => S.clipDone[k] === d).length;
     const st = did.story ? 1 : 0;
-    const tot = nw + v + b + g + c + cl + st;
+    const ls = did.lis ? 1 : 0;
+    const tot = nw + v + b + g + c + cl + st + ls;
     out.rev += v; out.bank += b;
     if (tot) out.act++;
-    out.days.push({ d: d, nw: nw, v: v, b: b, g: g, c: c, cl: cl, st: st, tot: tot });
+    out.days.push({ d: d, nw: nw, v: v, b: b, g: g, c: c, cl: cl, st: st, ls: ls, tot: tot });
   }
   return out;
 }
@@ -554,7 +556,7 @@ function vWeek() {
     + '<button class="btn sec" data-act="wkopen">' + (ui.wkopen ? 'اقفل خطة الأسبوع' : 'خطة الأسبوع كاملة') + '</button></div>';
   if (!ui.wkopen) return h;
   const rows = st.days.map((x, i) => {
-    const meta = i > di ? 'لسه' : (x.tot ? ('جديد ' + x.nw + ' · مراجعة ' + x.v + ' · جمل ' + x.b + (x.g ? ' · قاعدة' : '') + (x.c ? ' · حوار' : '') + (x.st ? ' · قصة' : '') + (x.cl ? ' · مقطع' : '')) : (i === di ? 'لسه مبدأتش النهاردة' : 'مفيش نشاط'));
+    const meta = i > di ? 'لسه' : (x.tot ? ('جديد ' + x.nw + ' · مراجعة ' + x.v + ' · جمل ' + x.b + (x.g ? ' · قاعدة' : '') + (x.c ? ' · حوار' : '') + (x.st ? ' · قصة' : '') + (x.cl ? ' · مقطع' : '') + (x.ls ? ' · استماع' : '')) : (i === di ? 'لسه مبدأتش النهاردة' : 'مفيش نشاط'));
     return '<div class="pstep ' + (x.tot ? 'done' : i === di ? 'now' : '') + '"><div class="pnum">' + (x.tot ? '✓' : (i + 1)) + '</div><div class="pbody"><div class="pname">' + WKD[i] + (i === 6 ? ' · مراجعة خفيفة' : ' · دراسة') + '</div><div class="pmeta">' + esc(meta) + '</div></div></div>';
   }).join('');
   const prevK = Object.keys(S.wkH || {}).sort().filter(k => k < w.s).pop();
@@ -579,7 +581,7 @@ function vDay() {
     + '<div class="card"><h2>خطوات النهاردة</h2>' + L2.map(row).join('') + '<div class="mut" style="margin-top:10px">دوس على أي خطوة تروح لها.</div></div>'
     + '<div class="card"><h2>خطتك الكبيرة</h2><div class="mut">إنت في الخطوة ' + (cur + 1) + ' من ' + PLAN.length + ': <b>' + esc(cs.n) + '</b></div><div class="mut">' + esc(cs.d || '') + '</div><button class="btn sec" data-act="pstep" data-id="' + cur + '">افتح الخطوة دي</button><button class="btn sec" data-act="dtab" data-id="prog">شوف تقدمك كله</button></div>'
     + '<div class="card"><h2>ظبط الخطة</h2><div class="mut">جمل جديدة في اليوم</div><div class="seg">' + [10, 20, 30, 40].map(n => '<button data-act="dtgt" data-id="' + n + '" class="' + (t.bank === n ? 'on' : '') + '">' + n + '</button>').join('') + '</div>'
-    + '<div class="mut" style="margin-top:8px">الخطوات الاختيارية</div><div class="seg">' + [['gram', 'قواعد'], ['conv', 'حوار'], ['story', 'قصة'], ['clip', 'مقطع']].map(x => '<button data-act="dtog" data-id="' + x[0] + '" class="' + (t[x[0]] ? 'on' : '') + '">' + x[1] + '</button>').join('') + '</div></div>';
+    + '<div class="mut" style="margin-top:8px">الخطوات الاختيارية</div><div class="seg">' + [['lis', 'استماع'], ['gram', 'قواعد'], ['conv', 'حوار'], ['story', 'قصة'], ['clip', 'مقطع']].map(x => '<button data-act="dtog" data-id="' + x[0] + '" class="' + (t[x[0]] ? 'on' : '') + '">' + x[1] + '</button>').join('') + '</div></div>';
 }
 function vDayAll() { return vDay() + vToday() + vStory(); }
 
@@ -643,7 +645,7 @@ async function gMore(id) {
 const isDate = v => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
 const maxDate = o => { let m = ''; Object.keys(o || {}).forEach(k => { const v = o[k]; if (isDate(v) && v > m) m = v; }); return m; };
 function lastDid() {
-  const r = { conv: maxDate(S.conv), clip: maxDate(S.clipDone), gram: maxDate(S.gram), story: '', rev: '' };
+  const r = { conv: maxDate(S.conv), clip: maxDate(S.clipDone), gram: maxDate(S.gram), story: '', rev: '', lis: maxDate(S.lis) };
   Object.keys(S.days || {}).forEach(d => { const x = S.days[d]; if (!x || !x.did) return; if (x.did.story && d > r.story) r.story = d; const v = x.did.rev; if (v && ((v.ok || 0) + (v.hard || 0) + (v.no || 0)) > 0 && d > r.rev) r.rev = d; });
   return r;
 }
@@ -671,6 +673,15 @@ function weakTopics() {
   out.sort((a, b) => a.pc - b.pc);
   return out.slice(0, 5);
 }
+function vLisCard() {
+  if (!window.LIS) { if (!lisTried) lisLoad().then(ok => { if (ok) render(); }); return '<div class="card"><h2>الاستماع</h2><div class="mut">بحمّل...</div></div>'; }
+  const all = lisIdx(), dn = all.filter(c => lisRec(c.id)).length;
+  const bl = all.filter(c => { const r = lisRec(c.id); return r && r.blind; }).length;
+  const recs = all.map(c => lisRec(c.id)).filter(r => r && r.tot);
+  const avg = recs.length ? Math.round(recs.reduce((a, r) => a + r.sc * 100 / r.tot, 0) / recs.length) : 0;
+  const pc = all.length ? Math.round(dn * 100 / all.length) : 0;
+  return '<div class="card"><h2>الاستماع</h2><div class="stats"><div><b>' + dn + '/' + all.length + '</b><small>مقاطع خلصتها</small></div><div><b>' + bl + '</b><small>سمعتها من غير نص</small></div><div><b>' + (recs.length ? avg + '%' : '—') + '</b><small>متوسط الفهم</small></div></div><div class="prog"><div style="width:' + pc + '%"></div></div><button class="btn sec" data-act="dtab" data-id="lis">افتح مكتبة الاستماع</button></div>';
+}
 function vProg() {
   const W = S.words.filter(w => !isPhr(w)).length, P = S.words.filter(isPhr).length, SN = S.sents.length;
   const tot = bTotal(), dn = bDone(), pc = tot ? Math.round(dn * 100 / tot) : 0;
@@ -678,7 +689,7 @@ function vProg() {
   const wb = weekBars(), mx = Math.max(1, ...wb.map(x => x.tot));
   const bars = wb.map(x => '<div style="flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:4px"><div style="font-size:10px;color:var(--mut)">' + (x.tot || '') + '</div><div title="' + x.d + '" style="width:100%;max-width:34px;height:' + Math.max(4, Math.round(x.tot * 60 / mx)) + 'px;border-radius:6px;background:linear-gradient(180deg,var(--ac),var(--ac2));opacity:' + (x.tot ? 1 : .18) + '"></div><div style="font-size:10px;color:var(--mut)">' + x.d.slice(8) + '</div></div>').join('');
   const L2 = lastDid();
-  const F = [['rev', 'المراجعة', L2.rev], ['conv', 'الحوارات', L2.conv], ['story', 'القصة', L2.story], ['clip', 'المقاطع', L2.clip], ['gram', 'القواعد', L2.gram]];
+  const F = [['rev', 'المراجعة', L2.rev], ['lis', 'الاستماع', L2.lis], ['conv', 'الحوارات', L2.conv], ['story', 'القصة', L2.story], ['clip', 'المقاطع', L2.clip], ['gram', 'القواعد', L2.gram]];
   const missed = F.filter(x => { const a = daysAgo(x[2]); return a === null || a > 7; });
   const wi = weakItems(), wt = weakTopics();
   const gramLeft = gIdx().length ? gIdx().filter(g => !gDone(g.id)).length : -1;
@@ -692,7 +703,7 @@ function vProg() {
     + '<div class="mut" style="margin-top:10px">جمل التطبيق: ' + dn + ' من ' + tot + ' (' + pc + '%)</div><div class="prog"><div style="width:' + pc + '%"></div></div>'
     + '<div class="mut">المراجعة: ' + rvs.all + ' عنصر · مستحق ' + rvs.now + ' · متقن ' + rvs.mast + '</div></div>'
     + '<div class="card"><h2>آخر ٧ أيام</h2><div style="display:flex;gap:6px;align-items:flex-end;height:110px;margin-top:8px">' + bars + '</div><div class="mut">الطول = عدد الحاجات اللي اشتغلت عليها (جديد + مراجعة).</div></div>'
-    + '<div class="card"><h2>الأولوية دلوقتي</h2><div class="note">' + esc(rec) + '</div></div>'
+    + vLisCard() + '<div class="card"><h2>الأولوية دلوقتي</h2><div class="note">' + esc(rec) + '</div></div>'
     + (wi.length ? '<div class="card"><h2>بتنساهم كتير</h2><div class="mut">أكتر حاجات قلت عليها «نسيتها». راجعهم من تبويب المراجعة.</div>' + wi.map(x => { const it = rvItem(x.k); const tx = !it ? '' : it.t === 'w' ? it.w.w : it.t === 's' ? it.s.t : it.t === 'b' ? it.en : it.g.n; return '<div class="pstep"><div class="pnum">' + x.no + '</div><div class="pbody"><div class="pname" dir="auto">' + (tx ? L(tx) : '—') + '</div><div class="pmeta">' + (RV_TN[(x.k || 'w')[0]] || '') + ' · قلت «نسيتها» ' + x.no + ' مرة</div></div></div>'; }).join('') + '</div>' : '')
     + (wt.length ? '<div class="card"><h2>مواضيع محتاجة تركيز</h2>' + wt.map(x => '<div class="pstep" data-act="bt" data-id="' + x.id + '"><div class="pnum">' + x.pc + '%</div><div class="pbody"><div class="pname">' + esc(x.n) + '</div><div class="pmeta">' + x.d + ' من ' + x.c + ' جملة</div><div class="pbar"><div style="width:' + x.pc + '%"></div></div></div></div>').join('') + '</div>' : '')
     + (missed.length ? '<div class="card"><h2>مش بتعمله</h2><div class="mut">حاجات في التطبيق بقالك أكتر من أسبوع ما استخدمتهاش:</div><div class="chipsx">' + missed.map(x => '<span>' + x[1] + (x[2] ? ' · آخر مرة ' + daysAgo(x[2]) + ' يوم' : ' · لسه ما جربتهاش') + '</span>').join('') + '</div></div>' : '')
@@ -700,8 +711,162 @@ function vProg() {
     + vPlan();
 }
 
+// ---------- مكتبة الاستماع: تسمع الأول من غير نص، وبعدين الأسئلة والنص ----------
+const lisIdx = () => window.LIS || [];
+let lisTried = false;
+function lisLoad() {
+  if (window.LIS) return Promise.resolve(true);
+  if (lisTried) return Promise.resolve(false);
+  lisTried = true;
+  return new Promise(res => { const s = document.createElement('script'); s.src = 'lis.js?v=1'; s.onload = () => res(!!window.LIS); s.onerror = () => res(false); document.head.appendChild(s); });
+}
+const lisFind = id => lisIdx().filter(x => x.id === id)[0];
+const lisRec = id => (S.lis || {})[id] || null;
+const LIS_LV = ['سهل', 'متوسط', 'متقدم', 'صعب'];
+const lisPct = r => (r && r.tot) ? Math.round(r.sc * 100 / r.tot) : 0;
+const lisRate = () => S.lisRate || 1;
+function lisNext() {
+  const all = lisIdx(); if (!all.length) return null;
+  let best = 0;
+  all.forEach(c => { const r = lisRec(c.id); if (r && r.tot && r.sc * 100 / r.tot >= 60) best = Math.max(best, c.lv); });
+  const un = all.filter(c => !lisRec(c.id));
+  if (!un.length) { const w = all.filter(c => { const r = lisRec(c.id); return r && r.sc < r.tot; }); return w[0] || all[0]; }
+  return un.filter(c => c.lv <= best + 1)[0] || un[0];
+}
+let lisAudio = null, lisTok = 0;
+function lisStop() {
+  lisTok++;
+  if (lisAudio) { try { lisAudio.pause(); } catch (e) { } lisAudio = null; }
+  try { if (window.speechSynthesis) speechSynthesis.cancel(); } catch (e) { }
+  if (ui.lis) ui.lis.playing = false;
+}
+function lisSpeakTxt(txt, rate) {
+  return new Promise(res => {
+    if (!('speechSynthesis' in window)) return res(false);
+    try {
+      const u = new SpeechSynthesisUtterance(txt); u.lang = 'en-US'; u.rate = rate || 1;
+      const v = speechSynthesis.getVoices().filter(x => x.lang && x.lang.toLowerCase().indexOf('en') === 0)[0]; if (v) u.voice = v;
+      let fin = false; const end = ok => { if (!fin) { fin = true; res(ok); } };
+      u.onend = () => end(true); u.onerror = () => end(false);
+      speechSynthesis.speak(u);
+      setTimeout(() => end(true), Math.max(5000, String(txt).length * 130));
+    } catch (e) { res(false); }
+  });
+}
+function lisSay(text) {
+  return new Promise(res => {
+    const txt = String(text || ''); if (!txt) return res(false);
+    const rate = lisRate();
+    if (!gkey()) return lisSpeakTxt(txt, rate).then(res);
+    const play = u => { try { lisAudio = new Audio(u); lisAudio.playbackRate = rate; lisAudio.onended = () => res(true); lisAudio.onerror = () => res(false); lisAudio.play().catch(() => res(false)); } catch (e) { res(false); } };
+    const cached = audioCache.get(txt);
+    if (cached) return play(cached);
+    geminiTTS(txt).then(u => { audioCache.set(txt, u); play(u); }).catch(() => { lisSpeakTxt(txt, rate).then(res); });
+  });
+}
+async function lisPlay(from) {
+  const c = lisFind(ui.lisId); if (!c) return;
+  lisStop();
+  const st = ui.lis || (ui.lis = {}), tok = ++lisTok;
+  st.playing = true; st.i = from || 0; st.t0 = Date.now(); st.err = '';
+  render();
+  for (let k = st.i; k < c.s.length; k++) {
+    if (tok !== lisTok || ui.lis !== st) return;
+    st.i = k; render();
+    const ok = await lisSay(c.s[k][0]);
+    if (tok !== lisTok || ui.lis !== st) return;
+    if (!ok) { st.playing = false; st.err = 'الصوت مش راضي يشتغل. دوس تاني، ولو كرر اتأكد إن صوت الموبايل مفتوح.'; render(); return; }
+  }
+  st.playing = false; st.i = c.s.length;
+  st.plays = (st.plays || 0) + 1;
+  st.sec = (st.sec || 0) + Math.max(1, Math.round((Date.now() - st.t0) / 1000));
+  st.done = true;
+  render();
+}
+function lisOpen(id) {
+  const c = lisFind(id); if (!c) return false;
+  lisStop();
+  const r = lisRec(id);
+  ui.lis = { id: id, i: 0, playing: false, done: false, plays: 0, sec: 0, revealed: !!(r && r.blind === false), ans: {}, finished: false, err: '' };
+  ui.lisId = id; S.tab = 'lis'; save(); render(); window.scrollTo(0, 0); return true;
+}
+function lisFinish() {
+  const c = lisFind(ui.lisId), st = ui.lis; if (!c || !st) return;
+  const prev = lisRec(c.id);
+  let sc = 0; c.q.forEach((q, i) => { if (st.ans[i] === q.a) sc++; });
+  S.lis = S.lis || {};
+  S.lis[c.id] = { d: today(), p: st.plays || 0, sec: Math.round(st.sec || 0), sc: sc, tot: c.q.length, blind: !st.revealed };
+  if (!prev || prev.d !== today()) { const d = dayRec(); d.did = d.did || {}; d.did.lis = (d.did.lis || 0) + 1; }
+  save();
+  st.finished = true; st.revealed = true;
+  render();
+}
+function vLis() {
+  if (!window.LIS) { lisLoad().then(ok => { if (ok) render(); }); return '<div class="card"><div class="mut">بحمّل مكتبة الاستماع...</div></div>'; }
+  if (ui.lisId) return vLisOne(ui.lisId);
+  const all = lisIdx();
+  const doneN = all.filter(c => lisRec(c.id)).length;
+  const blindN = all.filter(c => { const r = lisRec(c.id); return r && r.blind; }).length;
+  const nx = lisNext();
+  const pc = all.length ? Math.round(doneN * 100 / all.length) : 0;
+  let h = '';
+  for (let lv = 0; lv < 4; lv++) {
+    const list = all.filter(c => c.lv === lv); if (!list.length) continue;
+    const dn = list.filter(c => lisRec(c.id)).length;
+    h += '<div class="phase">' + LIS_LV[lv] + ' (' + dn + ' من ' + list.length + ')</div>';
+    list.forEach((c, i) => {
+      const r = lisRec(c.id);
+      const meta = c.s.length + ' جملة · ' + c.q.length + ' أسئلة' + (r ? ' · جاوبت ' + r.sc + '/' + r.tot + (r.blind ? ' · سمعت من غير نص' : ' · بعد ما فتحت النص') : '');
+      h += '<div class="pstep ' + (r ? 'done' : '') + '" data-act="lisopen" data-id="' + c.id + '"><div class="pnum">' + (r ? '✓' : (i + 1)) + '</div><div class="pbody"><div class="pname">' + esc(c.n) + '</div><div class="pmeta">' + esc(meta) + '</div></div></div>';
+    });
+  }
+  return '<div class="card"><h2>مكتبة الاستماع</h2><div class="mut">مقاطع من مواضيع التطبيق، من سهل لصعب. الطريقة: تسمع المقطع كامل <b>من غير ما تشوف النص</b>، وبعدين الأسئلة بتفتح، وبعد ما تجاوب النص بيظهر مع الترجمة والتسجيل.</div>'
+    + '<div class="prog"><div style="width:' + pc + '%"></div></div><div class="mut">خلصت ' + doneN + ' من ' + all.length + ' · سمعت ' + blindN + ' منهم من غير نص</div>'
+    + (nx ? '<button class="btn" data-act="lisopen" data-id="' + nx.id + '">' + (doneN ? 'كمّل: ' : 'ابدأ: ') + esc(nx.n) + ' (' + LIS_LV[nx.lv] + ') ←</button>' : '')
+    + '<div class="mut" style="margin-top:8px">الصوت بيشتغل بمفتاح Gemini، ولو المفتاح مش موجود بيشتغل بصوت المتصفح — الاتنين مجانيين.</div></div>'
+    + '<div class="card"><h2>المقاطع (' + all.length + ')</h2>' + h + '</div>';
+}
+function vLisOne(id) {
+  const c = lisFind(id);
+  if (!c) { ui.lisId = null; return vLis(); }
+  const st = (ui.lis && ui.lis.id === id) ? ui.lis : (ui.lis = { id: id, i: 0, playing: false, done: false, plays: 0, sec: 0, revealed: false, ans: {}, finished: false, err: '' });
+  const rec = lisRec(id), tp = bFind(c.tp), n = c.s.length, tot = c.q.length;
+  let sc = 0; c.q.forEach((q, i) => { if (st.ans[i] === q.a) sc++; });
+  const answeredN = Object.keys(st.ans).length;
+  const open = st.done || !!rec;
+  const showText = st.revealed || st.finished || (rec && rec.blind === false);
+  const prog = st.playing ? ('بيقرا الجملة ' + Math.min(st.i + 1, n) + ' من ' + n) : (st.done ? ('سمعت المقطع كامل' + (st.plays > 1 ? ' · ' + st.plays + ' مرات' : '')) : (st.i > 0 ? 'وقفت عند الجملة ' + Math.min(st.i + 1, n) : 'لسه ما سمعتوش'));
+  let h = '<div class="card"><div class="row2"><button class="btn sec small" data-act="lisback">→ كل المقاطع</button></div><h2>' + esc(c.n) + '</h2>'
+    + '<div class="mut">' + LIS_LV[c.lv] + ' · ' + n + ' جملة · ' + tot + ' أسئلة' + (tp ? ' · موضوع: ' + esc(tp.n) : '') + '</div>'
+    + '<div class="mut">اسمع من غير نص. الأسئلة بتفتح بعد ما تسمع المقطع كامل مرة.</div></div>';
+  h += '<div class="card"><h2>الاستماع</h2><div class="prog"><div style="width:' + Math.round(Math.min(st.i, n) * 100 / n) + '%"></div></div><div class="mut">' + esc(prog) + '</div>'
+    + (st.playing ? '<button class="btn del" data-act="lisstop">⏸ وقف</button>' : '<button class="btn" data-act="lisplay">▶ ' + (st.done ? 'اسمع تاني من الأول' : 'اسمع المقطع') + '</button>')
+    + (st.i > 0 && !st.playing ? '<button class="btn sec" data-act="lisplay" data-v="' + Math.max(0, st.i - 1) + '">من الجملة اللي وقفت عندها</button>' : '')
+    + '<div class="mut" style="margin-top:8px">السرعة</div><div class="seg">' + [1, 0.85, 0.75].map(r => '<button data-act="lisrate" data-v="' + r + '" class="' + (lisRate() === r ? 'on' : '') + '">' + r + 'x</button>').join('') + '</div>'
+    + (st.err ? '<div class="note">' + esc(st.err) + '</div>' : '') + '</div>';
+  h += '<div class="card"><h2>أسئلة الفهم</h2>'
+    + (!open ? '<div class="note">الأسئلة بتفتح بعد ما تسمع المقطع كامل. دوس «اسمع المقطع» فوق.</div>' : c.q.map((q, i) => {
+      const a = st.ans[i];
+      const opts = q.o.map((o, k) => {
+        const stl = a == null ? '' : (k === q.a ? ' style="border-color:var(--ac);color:var(--ac)"' : (k === a ? ' style="border-color:var(--bad);color:var(--bad)"' : ''));
+        const mark = a == null ? '' : (k === q.a ? ' ✓' : (k === a ? ' ✕' : ''));
+        return '<button class="btn sec small" data-act="lisans" data-i="' + i + '" data-v="' + k + '"' + stl + '>' + esc(o) + mark + '</button>';
+      }).join('');
+      return '<div style="margin-top:12px"><div class="ex">' + (i + 1) + '. ' + esc(q.q) + '</div><div class="mut">' + esc(q.h || '') + '</div><div style="display:grid;gap:6px;margin-top:8px">' + opts + '</div></div>';
+    }).join('')
+    + (open && st.finished ? '<div class="note ok">نتيجتك: ' + sc + ' من ' + tot + (sc * 100 / tot >= 60 ? ' — تمام، فهمت المقطع.' : ' — اسمع تاني وجاوب من جديد.') + '</div><button class="btn sec" data-act="lisretry">أعد الأسئلة</button>' : '')
+    + (open && !st.finished && answeredN === tot ? '<button class="btn" data-act="lisdone">خلاص، شوف النتيجة</button>' : '')
+    + '</div>');
+  h += showText
+    ? '<div class="card"><h2>النص</h2><div class="mut">دلوقتي اقرا، اسمع أي جملة لوحدها، وسجل نفسك عليها.</div>'
+      + c.s.map(x => '<div class="sent"><div class="ex">' + L(x[0]) + '</div><div class="ar">' + esc(x[1]) + '</div>' + recBlock('', x[0]) + '</div>').join('') + '</div>'
+    : '<div class="card"><button class="btn sec" data-act="lisrev">شوف النص</button><div class="mut">لو فتحت النص قبل ما تجاوب، المحاولة بتتسجل «بعد ما شفت النص» مش «سمعت من غير نص».</div></div>';
+  if (rec) h += '<div class="card"><h2>حالتك على المقطع</h2><div class="stats"><div><b>' + rec.sc + '/' + rec.tot + '</b><small>آخر نتيجة</small></div><div><b>' + (rec.p || 0) + '</b><small>مرة سمعته كامل</small></div><div><b>' + (rec.blind ? '✓' : '—') + '</b><small>من غير نص</small></div></div><div class="mut">آخر مرة: ' + rec.d + '</div></div>';
+  return h;
+}
+
 // ---------- views ----------
-const TABS = [['day', 'النهاردة'], ['rev', 'مراجعة'], ['bank', 'جمل'], ['gram', 'قواعد'], ['conv', 'حوارات'], ['clips', 'مقاطع'], ['lib', 'مكتبة'], ['prog', 'تقدمي'], ['me', 'إعدادات']];
+const TABS = [['day', 'النهاردة'], ['rev', 'مراجعة'], ['lis', 'استماع'], ['bank', 'جمل'], ['gram', 'قواعد'], ['conv', 'حوارات'], ['clips', 'مقاطع'], ['lib', 'مكتبة'], ['prog', 'تقدمي'], ['me', 'إعدادات']];
 function nav() { $('#tabs').innerHTML = TABS.map(([k, n]) => `<button data-tab="${k}" class="${S.tab === k ? 'on' : ''}">${n}</button>`).join(''); }
 function wordCard(w, full) {
   return `<div class="wcard"><div class="wh"><div>${L(w.w)} <span class="kd">${KIND_AR[kindOf(w)]}</span>${kindOf(w) === 'word' ? ` <span class="mut">${esc(w.pos || '')}</span>` : ''}</div><div class="ar">${esc(w.ar || (w.enriched === false ? 'لسه من غير شرح' : ''))}</div></div>
@@ -1068,7 +1233,7 @@ function vClipOne(id) {
 function render() {
   nav(); $('#hdrDate').textContent = today();
   if (S.tab === 'bank' && !ui.bload) { const need = bCurIds().filter(i => !window.BANKD[i] && !bTried.has(i)); if (need.length) setTimeout(bShow, 0); }
-  $('#app').innerHTML = { day: vDayAll, plan: vPlan, today: vToday, lib: vLib, bank: vBank, conv: vConv, clips: vClips, rev: vRev, gram: vGram, prog: vProg, story: vStory, me: vMe }[S.tab]() || vDayAll();
+  $('#app').innerHTML = { day: vDayAll, plan: vPlan, today: vToday, lib: vLib, bank: vBank, conv: vConv, clips: vClips, rev: vRev, lis: vLis, gram: vGram, prog: vProg, story: vStory, me: vMe }[S.tab]() || vDayAll();
   if (S.tab === 'clips' && ui.cl) { const c = clFind(ui.cl); if (c && c.vid) ytMount(c.vid); }
 }
 
@@ -1417,6 +1582,7 @@ function goTab(k) { S.tab = k; save(); render(); window.scrollTo(0, 0); }
 function dayGo(k) {
   if (k === 'new') return genDaily();
   if (k === 'rev') return rvStart();
+  if (k === 'lis') { const c = lisNext(); if (c && lisOpen(c.id)) return; return goTab('lis'); }
   if (k === 'bank') return pOpen((S.plan && S.plan.cur) || 0);
   if (k === 'gram') { const w = wkGet(), wg = (w.gr && !gDone(w.gr)) ? gFind(w.gr) : null; const g = wg || gIdx().find(x => !gDone(x.id)) || gIdx()[0]; if (g) ui.gid = g.id; return goTab('gram'); }
   if (k === 'conv') { const w = wkGet(), wc = w.cv ? cIdx().filter(x => x.id === w.cv && !cDone(x.id))[0] : null; const cur = (S.plan && S.plan.cur) || 0; const c = wc || cIdx().find(x => x.s === cur && !cDone(x.id)) || cIdx().find(x => !cDone(x.id)); if (c) return cOpen(c.id); return goTab('conv'); }
@@ -1449,6 +1615,15 @@ document.addEventListener('click', e => {
   if (a === 'dtab') { goTab(id); return; }
   if (a === 'dtgt') { S.dayT = S.dayT || {}; S.dayT.bank = +id; save(); render(); return; }
   if (a === 'dtog') { S.dayT = S.dayT || {}; S.dayT[id] = S.dayT[id] === 0 ? 1 : 0; save(); render(); return; }
+  if (a === 'lisopen') { lisOpen(id); return; }
+  if (a === 'lisback') { lisStop(); ui.lisId = null; ui.lis = null; render(); window.scrollTo(0, 0); return; }
+  if (a === 'lisplay') { lisPlay(t.dataset.v ? +t.dataset.v : 0); return; }
+  if (a === 'lisstop') { lisStop(); render(); return; }
+  if (a === 'lisrate') { S.lisRate = +t.dataset.v; save(); if (ui.lis && ui.lis.playing) { lisPlay(ui.lis.i); return; } render(); return; }
+  if (a === 'lisrev') { if (ui.lis) ui.lis.revealed = true; render(); return; }
+  if (a === 'lisans') { const i = +t.dataset.i, v = +t.dataset.v; if (ui.lis && ui.lis.ans[i] == null) { ui.lis.ans[i] = v; render(); } return; }
+  if (a === 'lisdone') { lisFinish(); return; }
+  if (a === 'lisretry') { if (ui.lis) { ui.lis.ans = {}; ui.lis.finished = false; } render(); return; }
   if (a === 'wkopen') { ui.wkopen = !ui.wkopen; const y = window.scrollY; render(); window.scrollTo(0, y); return; }
   if (a === 'wkt') { const w = wkGet(); if (!w.th) return; ui.set = [w.th]; ui.sname = 'موضوع الأسبوع: ' + ((bFind(w.th) || {}).n || ''); ui.bt = w.th; ui.bl = 'all'; ui.bn = false; S.tab = 'bank'; save(); bShow(); window.scrollTo(0, 0); return; }
   if (a === 'wkg') { const w = wkGet(); if (w.gr) { ui.gid = w.gr; goTab('gram'); } return; }
