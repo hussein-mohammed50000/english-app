@@ -5,7 +5,7 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const today = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
 const uid = () => Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4);
-const defaults = () => ({ words: [], sents: [], days: {}, weak: {}, bank: {}, plan: {}, conv: {}, tab: 'plan' });
+const defaults = () => ({ words: [], sents: [], days: {}, weak: {}, bank: {}, plan: {}, conv: {}, rv: {}, gram: {}, gx: {}, dayT: {}, tab: 'day' });
 let S; try { S = Object.assign(defaults(), JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { S = defaults(); }
 const save = () => localStorage.setItem(KEY, JSON.stringify(S));
 const gkey = () => localStorage.getItem(GK) || '';
@@ -310,9 +310,283 @@ const todayWords = () => ((S.days[today()] || {}).words || []).map(id => S.words
 const todaySents = () => ((S.days[today()] || {}).sents || []).map(id => S.sents.find(w => w.id === id)).filter(Boolean);
 const due = () => S.words.filter(w => w.due <= today());
 const streak = () => { let n = 0; for (let i = 0; ; i++) { const d = S.days[addDays(-i)]; if (d && (d.words.length || d.sents.length)) n++; else if (i === 0) continue; else break; } return n; };
+if (S.tab === 'plan' || S.tab === 'today' || S.tab === 'story') S.tab = 'day';
+
+// ---------- review engine: كلمات وعبارات وجمل وقواعد كلهم بيتراجعوا بنفس النظام ----------
+const RBOX = [0, 1, 3, 7, 14, 30, 60, 120];
+const rvAll = () => (S.rv = S.rv || {});
+const rvGet = k => rvAll()[k] || null;
+function rvAdd(k, due, box) { const A = rvAll(); if (!A[k]) A[k] = { b: box || 0, d: due || today(), s: 0, ok: 0, no: 0, l: '' }; return A[k]; }
+function dayRec() { const d = today(); const r = S.days[d] || (S.days[d] = { words: [], sents: [] }); r.did = r.did || {}; return r; }
+function rvLog(g) { const D = dayRec().did; const v = D.rev = D.rev || { ok: 0, hard: 0, no: 0 }; v[g === 2 ? 'ok' : g === 1 ? 'hard' : 'no']++; }
+function rvGrade(k, g) {
+  const r = rvAdd(k, today(), 0); r.s = (r.s || 0) + 1; r.l = today();
+  if (g === 0) { r.no = (r.no || 0) + 1; r.b = 0; r.d = today(); }
+  else if (g === 1) { r.d = addDays(1); }
+  else { r.ok = (r.ok || 0) + 1; r.b = Math.min(RBOX.length - 1, (r.b || 0) + 1); r.d = addDays(RBOX[r.b] || 1); }
+  rvLog(g); save();
+}
+function rvSync() {
+  const A = rvAll();
+  S.words.forEach(w => { if (!A['w:' + w.id]) A['w:' + w.id] = { b: w.box || 0, d: w.due || today(), s: 0, ok: 0, no: 0, l: '' }; });
+  S.sents.forEach(s => { if (!A['s:' + s.id]) A['s:' + s.id] = { b: 0, d: s.added || today(), s: 0, ok: 0, no: 0, l: '' }; });
+  Object.keys(S.bank || {}).forEach(id => { if (!A['b:' + id]) A['b:' + id] = { b: 0, d: S.bank[id] || today(), s: 0, ok: 0, no: 0, l: '' }; });
+  Object.keys(S.gram || {}).forEach(id => { if (!A['g:' + id]) A['g:' + id] = { b: 1, d: S.gram[id] || today(), s: 0, ok: 0, no: 0, l: '' }; });
+}
+function rvDue() {
+  rvSync();
+  const t = today(), A = rvAll(), out = [];
+  Object.keys(A).forEach(k => { const e = A[k]; if (e && e.d && e.d <= t) out.push(k); });
+  out.sort((a, b) => ((A[a].b || 0) - (A[b].b || 0)) || String(A[a].d).localeCompare(String(A[b].d)));
+  return out;
+}
+const rvTopicOf = k => k.slice(2).replace(/-\d+$/, '');
+function rvItem(k) {
+  if (!k) return null;
+  const t = k[0], id = k.slice(2);
+  if (t === 'w') { const w = S.words.find(x => x.id === id); return w ? { t: 'w', k: k, w: w } : null; }
+  if (t === 's') { const s = S.sents.find(x => x.id === id); return s ? { t: 's', k: k, s: s } : null; }
+  if (t === 'b') { const tp = rvTopicOf(k), n = +id.slice(tp.length + 1), row = (window.BANKD[tp] || [])[n - 1]; return row ? { t: 'b', k: k, en: row[0], ar: row[1], tp: tp } : null; }
+  if (t === 'g') { const g = (window.GRAM || []).find(x => x.id === id); return g ? { t: 'g', k: k, g: g } : null; }
+  return null;
+}
+const RV_TN = { w: 'كلمة أو عبارة', s: 'جملة', b: 'جملة', g: 'قاعدة' };
+async function rvStart() {
+  const q = rvDue(), tps = [];
+  q.forEach(k => { if (k[0] === 'b') { const tp = rvTopicOf(k); if (!window.BANKD[tp] && tps.indexOf(tp) < 0) tps.push(tp); } });
+  if (tps.length) await bLoad(tps);
+  ui.rvq = q.slice(0, 30); ui.rvi = 0; ui.rvshow = false; ui.rvstat = { ok: 0, hard: 0, no: 0 };
+  render(); window.scrollTo(0, 0);
+}
+const rvMastered = () => { const A = rvAll(); return Object.keys(A).filter(k => (A[k].b || 0) >= 4).length; };
+function rvStatLine() {
+  const A = rvAll(), ks = Object.keys(A);
+  const now = rvDue().length;
+  const soon = ks.filter(k => { const e = A[k]; return e.d > today() && e.d <= addDays(2); }).length;
+  return { all: ks.length, now: now, soon: soon, mast: rvMastered() };
+}
+function vRev() {
+  const st = rvStatLine();
+  if (ui.rvq && ui.rvq.length && ui.rvi < ui.rvq.length) return vRevCard();
+  if (ui.rvq && ui.rvi >= ui.rvq.length) {
+    const s = ui.rvstat || { ok: 0, hard: 0, no: 0 }, n = s.ok + s.hard + s.no;
+    ui.rvq = null;
+    return '<div class="card"><h2>خلصت المراجعة ✓</h2><div class="stats"><div><b>' + n + '</b><small>راجعتهم</small></div><div><b>' + s.ok + '</b><small>فاكرها</small></div><div><b>' + s.hard + '</b><small>صعبة</small></div><div><b>' + s.no + '</b><small>نسيتها</small></div></div>'
+      + '<div class="note ok">اللي قلت عليه «نسيتها» رجع تاني في المراجعة، واللي فاكرها هيبعد أكتر. النظام بيوسّع المسافات لوحده.</div>'
+      + '<div class="mut">المستحق تاني: ' + rvDue().length + ' · بكرة وبعده: ' + rvStatLine().soon + '</div></div>'
+      + '<div class="card"><h2>حالتك</h2><div class="mut">كل اللي في المراجعة: ' + st.all + ' عنصر · متقن: ' + st.mast + '</div><button class="btn sec" data-act="rvgo">شوف اللي مستحق تاني</button></div>';
+  }
+  const c = { w: 0, s: 0, b: 0, g: 0 };
+  rvDue().forEach(k => { c[k[0]] = (c[k[0]] || 0) + 1; });
+  if (!st.now) return '<div class="card"><h2>المراجعة</h2><div class="mut">مفيش حاجة مستحقة دلوقتي. كله راجع في ميعاده.</div><div class="stats"><div><b>' + st.all + '</b><small>في المراجعة</small></div><div><b>' + st.soon + '</b><small>قريب</small></div><div><b>' + st.mast + '</b><small>متقن</small></div></div><div class="note">أول ما توصل ميعاد أي عنصر هيتحط هنا لوحده. تقدر تراجع بدري في أي وقت.</div><button class="btn sec" data-act="rvearly">راجع بدري</button></div>';
+  return '<div class="card"><h2>المراجعة</h2><div class="mut">كلمات وعبارات وجمل وقواعد — كلهم في طابور واحد. بتتراجع قبل ما تنسى، واللي بتنساه بيرجع أسرع.</div>'
+    + '<div class="stats"><div><b>' + st.now + '</b><small>مستحق النهاردة</small></div><div><b>' + st.all + '</b><small>الكل</small></div><div><b>' + st.soon + '</b><small>قريب</small></div><div><b>' + st.mast + '</b><small>متقن</small></div></div>'
+    + '<div class="chipsx">' + [['w', 'كلمة'], ['s', 'جملة مكتبة'], ['b', 'جملة جاهزة'], ['g', 'قاعدة']].filter(x => c[x[0]]).map(x => '<span>' + x[1] + ' × ' + c[x[0]] + '</span>').join('') + '</div>'
+    + '<button class="btn" data-act="rvstart">ابدأ المراجعة (' + Math.min(30, st.now) + ')</button>'
+    + '<div class="mut" style="margin-top:8px">الجلسة بحد أقصى ٣٠ عنصر عشان تخلصها. الباقي بيكمل بعدها.</div></div>';
+}
+function vRevCard() {
+  const k = ui.rvq[ui.rvi], it = rvItem(k), e = rvGet(k) || { b: 0 };
+  if (!it) { ui.rvi++; return vRev(); }
+  const n = ui.rvq.length, left = n - ui.rvi;
+  const rev = (it.t === 's' || it.t === 'b') && (e.b || 0) >= 2 && ui.rvi % 3 === 2;
+  let front = '', back = '', say = '';
+  if (it.t === 'w') {
+    front = L(it.w.w); say = it.w.w;
+    back = '<div class="ar">' + esc(it.w.ar || '') + '</div>' + (it.w.wsit ? '<div class="wsit">بتتقال فين: ' + esc(it.w.wsit) + '</div>' : '')
+      + (it.w.ex || []).slice(0, 2).map(x => '<div class="ex">' + L(x) + '</div>').join('')
+      + (it.w.work ? '<div class="note">💡 ' + esc(it.w.work) + '</div>' : '');
+  } else if (it.t === 's') {
+    if (rev) { front = '<div class="ar" style="font-size:19px">' + esc(it.s.ar || '') + '</div>'; back = '<div class="big">' + L(it.s.t) + '</div>'; say = it.s.t; }
+    else { front = L(it.s.t); back = '<div class="ar">' + esc(it.s.ar || '') + '</div>'; say = it.s.t; }
+  } else if (it.t === 'b') {
+    const tp = bFind(it.tp);
+    if (rev) { front = '<div class="ar" style="font-size:19px">' + esc(it.ar) + '</div>'; back = '<div class="big">' + L(it.en) + '</div>'; say = it.en; }
+    else { front = L(it.en); back = '<div class="ar">' + esc(it.ar) + '</div>' + (tp ? '<div class="mut">موضوع: ' + esc(tp.n) + '</div>' : ''); say = it.en; }
+  } else {
+    front = '<div style="font-size:19px;font-weight:700">' + esc(it.g.n) + '</div>';
+    const b0 = (it.g.r || [])[0] || {};
+    back = '<div class="ar">' + esc(b0.h || '') + '</div><div class="ex">' + esc(b0.x || '') + '</div>' + ((b0.ex || []).slice(0, 2).map(x => '<div class="ex">' + L(x[0]) + '</div><div class="ar">' + esc(x[1] || '') + '</div>').join(''));
+  }
+  const bar = Math.round((n - left) * 100 / n);
+  return '<div class="card"><h2>مراجعة · ' + RV_TN[it.t] + '</h2><div class="prog"><div style="width:' + bar + '%"></div></div><div class="mut">' + (n - left) + ' من ' + n + ' · فاضل ' + left + '</div></div>'
+    + '<div class="card"><div class="rv"><div class="mut">' + (rev ? 'قولها بالإنجليزي' : 'إيه معناها وإزاي تستخدمها؟') + '</div><div class="big">' + front + '</div>'
+    + (say ? '<button class="btn sec small" data-act="say" data-t="' + esc(say) + '">🔊 اسمع</button><div class="mut say"></div>' : '')
+    + (ui.rvshow ? '<div style="text-align:start;margin-top:10px">' + back + '</div><div class="row2" style="display:flex;gap:8px;margin-top:12px"><button class="btn del" data-act="rvg" data-v="0">نسيتها</button><button class="btn sec" data-act="rvg" data-v="1">صعبة</button><button class="btn" data-act="rvg" data-v="2">فاكرها</button></div>'
+      : '<button class="btn" data-act="rvshow">اظهر الإجابة</button>') + '</div></div>';
+}
+
+// ---------- خطة اليوم: بلان واحد بالترتيب ----------
+function dayT() {
+  const d = S.dayT = S.dayT || {};
+  return { bank: d.bank || 20, rev: d.rev || 30, story: d.story !== 0, clip: d.clip !== 0, gram: d.gram !== 0, conv: d.conv !== 0 };
+}
+function daySnap() { const r = dayRec(); if (r.due0 == null) { r.due0 = rvDue().length; save(); } return r; }
+function dayStats() {
+  const r = daySnap(), D = r.did || {};
+  const rev = D.rev || { ok: 0, hard: 0, no: 0 };
+  const revN = (rev.ok || 0) + (rev.hard || 0) + (rev.no || 0);
+  return {
+    newItems: todayWords().length + todaySents().length,
+    bankToday: Object.keys(S.bank || {}).filter(k => S.bank[k] === today()).length,
+    revN: revN, due0: r.due0 || 0, dueNow: rvDue().length,
+    convToday: Object.keys(S.conv || {}).filter(k => S.conv[k] === today()).length,
+    clipToday: Object.keys(S.clipDone || {}).filter(k => S.clipDone[k] === today()).length,
+    gramToday: Object.keys(S.gram || {}).filter(k => S.gram[k] === today()).length,
+    story: D.story ? 1 : 0, streak: streak()
+  };
+}
+function daySteps() {
+  const s = dayStats(), t = dayT(), out = [];
+  out.push({ k: 'new', n: 'جديد النهاردة', d: '٥ كلمات + ٥ عبارات + ٥ جمل من موضوع اليوم', got: Math.min(s.newItems, 15), tgt: 15 });
+  out.push({ k: 'rev', n: 'مراجعة المستحق', d: s.due0 ? 'المستحق النهاردة ' + s.due0 + ' عنصر' : 'مفيش مستحق — لو حبيت راجع بدري', got: Math.min(s.revN, Math.max(s.due0, s.revN)), tgt: Math.max(s.due0, 0) });
+  if (t.bank) out.push({ k: 'bank', n: 'جمل جديدة من المكتبة', d: 'علّم على جمل حفظتها من خطوتك', got: Math.min(s.bankToday, t.bank), tgt: t.bank });
+  if (t.gram) out.push({ k: 'gram', n: 'قاعدة واحدة', d: 'اقرا قاعدة وافهم أمثلتها', got: Math.min(s.gramToday, 1), tgt: 1 });
+  if (t.conv) out.push({ k: 'conv', n: 'حوار واحد', d: 'اقرا حوار كامل بصوت عالي', got: Math.min(s.convToday, 1), tgt: 1 });
+  if (t.story) out.push({ k: 'story', n: 'قصة من كلماتك', d: 'اسمع كل جزء وقلّده', got: s.story, tgt: 1 });
+  if (t.clip && clAll().length) out.push({ k: 'clip', n: 'مقطع واحد', d: 'مقطع من فيلم أو مسلسل: اسمع وقلّد', got: Math.min(s.clipToday, 1), tgt: 1 });
+  out.forEach(x => { x.done = x.tgt === 0 ? true : x.got >= x.tgt; });
+  return out;
+}
+const dayPct = () => { const L2 = daySteps(); const d = L2.filter(x => x.done).length; return { d: d, n: L2.length, pc: L2.length ? Math.round(d * 100 / L2.length) : 0 }; };
+function dayNext() { const L2 = daySteps(); return (L2.find(x => !x.done) || L2[L2.length - 1] || {}).k || 'new'; }
+function vDay() {
+  const st = dayStats(), L2 = daySteps(), p = dayPct(), t = dayT();
+  const cur = (S.plan && S.plan.cur) || 0, cs = PLAN[cur] || { n: '', d: '' };
+  const nx = dayNext();
+  const row = x => '<div class="pstep ' + (x.done ? 'done' : x.k === nx ? 'now' : '') + '" data-act="dgo" data-id="' + x.k + '"><div class="pnum">' + (x.done ? '✓' : (L2.indexOf(x) + 1)) + '</div><div class="pbody"><div class="pname">' + esc(x.n) + '</div><div class="pmeta">' + esc(x.d) + ' · ' + x.got + '/' + (x.tgt || '—') + '</div><div class="pbar"><div style="width:' + (x.tgt ? Math.min(100, Math.round(x.got * 100 / x.tgt)) : 100) + '%"></div></div></div></div>';
+  return '<div class="card"><h2>خطة النهاردة</h2><div class="mut">' + today() + ' · ' + (p.d === p.n ? 'خلصت خطة النهاردة ✓' : 'فاضل ' + (p.n - p.d) + ' ' + (p.n - p.d === 1 ? 'خطوة' : 'خطوات')) + '</div>'
+    + '<div class="prog"><div style="width:' + p.pc + '%"></div></div><div class="mut">' + p.d + ' من ' + p.n + ' خطوات (' + p.pc + '%)</div>'
+    + '<div class="stats"><div><b>' + st.streak + '</b><small>يوم ورا بعض</small></div><div><b>' + st.dueNow + '</b><small>مستحق للمراجعة</small></div><div><b>' + st.newItems + '</b><small>جديد النهاردة</small></div></div>'
+    + '<button class="btn" data-act="dstart">' + (p.d === p.n ? 'ابدأ مراجعة زيادة' : 'كمّل من الخطوة اللي بعدها ←') + '</button>'
+    + (p.d === p.n ? '<div class="note ok">النهاردة كملت. أي حاجة زيادة بتحسب لك برضه.</div>' : '')
+    + '<div class="mut" style="margin-top:8px">الترتيب مقصود: جديد ← مراجعة ← قواعد ← حوار ← قصة ← مقطع. لو مش فاضي لكل ده، اعمل أول خطوتين بس وهما الأهم.</div></div>'
+    + '<div class="card"><h2>خطوات النهاردة</h2>' + L2.map(row).join('') + '<div class="mut" style="margin-top:10px">دوس على أي خطوة تروح لها.</div></div>'
+    + '<div class="card"><h2>خطتك الكبيرة</h2><div class="mut">إنت في الخطوة ' + (cur + 1) + ' من ' + PLAN.length + ': <b>' + esc(cs.n) + '</b></div><div class="mut">' + esc(cs.d || '') + '</div><button class="btn sec" data-act="pstep" data-id="' + cur + '">افتح الخطوة دي</button><button class="btn sec" data-act="dtab" data-id="prog">شوف تقدمك كله</button></div>'
+    + '<div class="card"><h2>ظبط الخطة</h2><div class="mut">جمل جديدة في اليوم</div><div class="seg">' + [10, 20, 30, 40].map(n => '<button data-act="dtgt" data-id="' + n + '" class="' + (t.bank === n ? 'on' : '') + '">' + n + '</button>').join('') + '</div>'
+    + '<div class="mut" style="margin-top:8px">الخطوات الاختيارية</div><div class="seg">' + [['gram', 'قواعد'], ['conv', 'حوار'], ['story', 'قصة'], ['clip', 'مقطع']].map(x => '<button data-act="dtog" data-id="' + x[0] + '" class="' + (t[x[0]] ? 'on' : '') + '">' + x[1] + '</button>').join('') + '</div></div>';
+}
+function vDayAll() { return vDay() + vToday() + vStory(); }
+
+// ---------- القواعد: شرح بالمصري + أمثلة + تمرين من جمل التطبيق ----------
+const gIdx = () => window.GRAM || [];
+let gTried = false;
+function gLoad() {
+  if (window.GRAM) return Promise.resolve(true);
+  if (gTried) return Promise.resolve(false);
+  gTried = true;
+  return new Promise(res => { const s = document.createElement('script'); s.src = 'gram/index.js?v=1'; s.onload = () => res(true); s.onerror = () => res(false); document.head.appendChild(s); });
+}
+const gFind = id => gIdx().find(x => x.id === id);
+const gDone = id => (S.gram || {})[id];
+const gTopicCount = g => (g.t || []).reduce((a, id) => { const t = bFind(id); return a + (t ? t.c : 0); }, 0);
+const gTopicDoneN = g => (g.t || []).reduce((a, id) => a + bTopicDone(id), 0);
+function vGram() {
+  if (!window.GRAM) { gLoad().then(ok => { if (ok) render(); }); return '<div class="card"><div class="mut">بحمّل القواعد...</div></div>'; }
+  if (ui.gid) return vGramOne(ui.gid);
+  const all = gIdx(), dn = all.filter(g => gDone(g.id)).length;
+  const pc = all.length ? Math.round(dn * 100 / all.length) : 0;
+  const PHG = ['أساسيات', 'متوسط', 'متقدم'];
+  let h = '', ph = -1;
+  all.forEach((g, i) => {
+    if (g.ph !== ph) { ph = g.ph; h += '<div class="phase">' + PHG[ph] + '</div>'; }
+    const d1 = gDone(g.id), tot = gTopicCount(g), dnn = gTopicDoneN(g);
+    h += '<div class="pstep ' + (d1 ? 'done' : '') + '" data-act="gopen" data-id="' + g.id + '"><div class="pnum">' + (d1 ? '✓' : (i + 1)) + '</div><div class="pbody"><div class="pname">' + esc(g.n) + '</div><div class="pmeta">' + esc(g.d || '') + (tot ? ' · ' + dnn + '/' + tot + ' جملة للتمرين' : '') + '</div></div></div>';
+  });
+  return '<div class="card"><h2>القواعد</h2><div class="mut">كل قاعدة مشروحة بالمصري، بأمثلة من الحياة اليومية، ووراها جمل جاهزة في التطبيق تتمرن عليها. القواعد مربوطة بجمل موجودة عندك أصلاً، مش حاجة لوحدها.</div><div class="prog"><div style="width:' + pc + '%"></div></div><div class="mut">فهمت ' + dn + ' من ' + all.length + ' قاعدة (' + pc + '%)</div><button class="btn" data-act="gnext">' + (dn ? 'كمّل في القاعدة اللي بعدها' : 'ابدأ من أول قاعدة') + '</button></div>'
+    + '<div class="card"><h2>القواعد (' + all.length + ')</h2>' + (h || '<div class="mut">مفيش قواعد لسه.</div>') + '</div>';
+}
+function vGramOne(id) {
+  const g = gFind(id);
+  if (!g) { ui.gid = null; return vGram(); }
+  const d1 = gDone(id), tot = gTopicCount(g), dnn = gTopicDoneN(g);
+  const extra = (S.gx || {})[id] || [];
+  const blk = (b, i) => '<div class="card"><h2>' + esc(b.h) + '</h2><div class="ex">' + esc(b.x) + '</div>'
+    + (b.ex || []).map(x => '<div class="sent"><div class="ex">' + L(x[0]) + '</div><div class="ar">' + esc(x[1] || '') + '</div><button class="btn sec small sayb" data-act="say" data-t="' + esc(x[0]) + '">🔊 اسمع</button></div>').join('')
+    + (b.m && b.m.length ? '<div class="note"><b>غلطة شائعة:</b> <span dir="ltr">' + esc(b.m[0]) + '</span> ✕ → <span dir="ltr">' + esc(b.m[1]) + '</span> ✓' + (b.m[2] ? '<div class="mut">' + esc(b.m[2]) + '</div>' : '') + '</div>' : '')
+    + '</div>';
+  return '<div class="card"><div class="row2" style="display:flex;gap:8px"><button class="btn sec small" data-act="gback">→ كل القواعد</button></div><h2>' + esc(g.n) + '</h2><div class="mut">' + esc(g.d || '') + '</div>'
+    + '<button class="btn ' + (d1 ? 'sec' : '') + '" data-act="gdone" data-id="' + id + '">' + (d1 ? '✓ فهمتها' : 'علّم إني فهمت القاعدة') + '</button>'
+    + (tot ? '<button class="btn sec" data-act="gpractice" data-id="' + id + '">تمرين: ' + tot + ' جملة (' + dnn + ' خلصتهم)</button>' : '')
+    + (gkey() ? '<button class="btn sec" data-act="gmore" data-id="' + id + '">أمثلة تانية من جيمناي</button>' : '')
+    + '<div class="mut" id="gmsg"></div></div>'
+    + (g.r || []).map(blk).join('')
+    + (extra.length ? '<div class="card"><h2>أمثلة زيادة</h2>' + extra.map(x => '<div class="sent"><div class="ex">' + L(x.en) + '</div><div class="ar">' + esc(x.ar || '') + '</div></div>').join('') + '</div>' : '');
+}
+async function gMore(id) {
+  const g = gFind(id), el = document.getElementById('gmsg');
+  if (el) el.textContent = 'بجيب أمثلة...';
+  try {
+    const r = await gemini('Grammar lesson for an Egyptian Arabic learner: "' + g.n + '" (' + (g.d || '') + '). Write 3 short, natural, everyday American English example sentences that show this rule clearly. Daily life only (home, family, shopping, food, travel, health, friends). For each: "en" = the sentence, "ar" = its Egyptian Arabic meaning. Reply with JSON {"ex":[{"en":"","ar":""}]}', SYS);
+    const ex = (r.ex || []).filter(x => x && x.en);
+    if (!ex.length) throw new Error('EMPTY');
+    S.gx = S.gx || {}; S.gx[id] = ex; save(); render();
+  } catch (e) { if (el) el.textContent = aiErr(e); }
+}
+
+// ---------- تقدمي: نظرة واحدة على اللي بتتعلمه ----------
+const isDate = v => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
+const maxDate = o => { let m = ''; Object.keys(o || {}).forEach(k => { const v = o[k]; if (isDate(v) && v > m) m = v; }); return m; };
+function lastDid() {
+  const r = { conv: maxDate(S.conv), clip: maxDate(S.clipDone), gram: maxDate(S.gram), story: '', rev: '' };
+  Object.keys(S.days || {}).forEach(d => { const x = S.days[d]; if (!x || !x.did) return; if (x.did.story && d > r.story) r.story = d; const v = x.did.rev; if (v && ((v.ok || 0) + (v.hard || 0) + (v.no || 0)) > 0 && d > r.rev) r.rev = d; });
+  return r;
+}
+const daysAgo = d => { if (!d) return null; const t = new Date(today() + 'T00:00:00'), x = new Date(d + 'T00:00:00'); return Math.round((t - x) / 86400000); };
+function weekBars() {
+  const out = [];
+  for (let i = 6; i >= 0; i--) {
+    const d = addDays(-i), r = S.days[d] || {}, did = r.did || {};
+    const v = did.rev ? ((did.rev.ok || 0) + (did.rev.hard || 0) + (did.rev.no || 0)) : 0;
+    const n = (r.words || []).length + (r.sents || []).length;
+    const b = Object.keys(S.bank || {}).filter(k => S.bank[k] === d).length;
+    out.push({ d: d, n: n + b, rev: v, tot: n + b + v });
+  }
+  return out;
+}
+function weakItems() {
+  const A = rvAll(), out = [];
+  Object.keys(A).forEach(k => { const e = A[k]; if ((e.no || 0) > 0) out.push({ k: k, no: e.no, b: e.b || 0 }); });
+  out.sort((a, b) => (b.no - a.no) || (a.b - b.b));
+  return out.slice(0, 6);
+}
+function weakTopics() {
+  const out = [];
+  bIdx().forEach(t => { const d = bTopicDone(t.id); if (d > 0 && d < t.c) out.push({ id: t.id, n: t.n, d: d, c: t.c, pc: Math.round(d * 100 / t.c) }); });
+  out.sort((a, b) => a.pc - b.pc);
+  return out.slice(0, 5);
+}
+function vProg() {
+  const W = S.words.filter(w => !isPhr(w)).length, P = S.words.filter(isPhr).length, SN = S.sents.length;
+  const tot = bTotal(), dn = bDone(), pc = tot ? Math.round(dn * 100 / tot) : 0;
+  const rvs = rvStatLine();
+  const wb = weekBars(), mx = Math.max(1, ...wb.map(x => x.tot));
+  const bars = wb.map(x => '<div style="flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:4px"><div style="font-size:10px;color:var(--mut)">' + (x.tot || '') + '</div><div title="' + x.d + '" style="width:100%;max-width:34px;height:' + Math.max(4, Math.round(x.tot * 60 / mx)) + 'px;border-radius:6px;background:linear-gradient(180deg,var(--ac),var(--ac2));opacity:' + (x.tot ? 1 : .18) + '"></div><div style="font-size:10px;color:var(--mut)">' + x.d.slice(8) + '</div></div>').join('');
+  const L2 = lastDid();
+  const F = [['rev', 'المراجعة', L2.rev], ['conv', 'الحوارات', L2.conv], ['story', 'القصة', L2.story], ['clip', 'المقاطع', L2.clip], ['gram', 'القواعد', L2.gram]];
+  const missed = F.filter(x => { const a = daysAgo(x[2]); return a === null || a > 7; });
+  const wi = weakItems(), wt = weakTopics();
+  const gramLeft = gIdx().length ? gIdx().filter(g => !gDone(g.id)).length : -1;
+  let rec = 'ابدأ بخطة النهاردة: جديد، وبعده مراجعة.';
+  if (rvs.now > 20) rec = 'عندك ' + rvs.now + ' عنصر مستحق للمراجعة. ابدأ بيهم قبل أي جديد.';
+  else if (wi.length && wi[0].no >= 3) rec = 'في عناصر بتنساها كتير. راجعها الأول من تبويب المراجعة.';
+  else if (wt.length && wt[0].pc < 40) rec = 'موضوع «' + wt[0].n + '» لسه في أوله (' + wt[0].pc + '%). كمّل فيه شوية.';
+  else if (missed.length) rec = 'بقالك فترة معملتش: ' + missed.map(x => x[1]).join('، ') + '. جرّب واحدة النهاردة.';
+  else if (gramLeft > 0) rec = 'فاضل ' + gramLeft + ' قاعدة مشروحة لسه مفتحتهاش. واحدة كل يوم كفاية.';
+  return '<div class="card"><h2>تقدمي</h2><div class="stats"><div><b>' + W + '</b><small>كلمة</small></div><div><b>' + P + '</b><small>عبارة</small></div><div><b>' + SN + '</b><small>جملة في مكتبتك</small></div><div><b>' + streak() + '</b><small>يوم ورا بعض</small></div></div>'
+    + '<div class="mut" style="margin-top:10px">جمل التطبيق: ' + dn + ' من ' + tot + ' (' + pc + '%)</div><div class="prog"><div style="width:' + pc + '%"></div></div>'
+    + '<div class="mut">المراجعة: ' + rvs.all + ' عنصر · مستحق ' + rvs.now + ' · متقن ' + rvs.mast + '</div></div>'
+    + '<div class="card"><h2>آخر ٧ أيام</h2><div style="display:flex;gap:6px;align-items:flex-end;height:110px;margin-top:8px">' + bars + '</div><div class="mut">الطول = عدد الحاجات اللي اشتغلت عليها (جديد + مراجعة).</div></div>'
+    + '<div class="card"><h2>الأولوية دلوقتي</h2><div class="note">' + esc(rec) + '</div></div>'
+    + (wi.length ? '<div class="card"><h2>بتنساهم كتير</h2><div class="mut">أكتر حاجات قلت عليها «نسيتها». راجعهم من تبويب المراجعة.</div>' + wi.map(x => { const it = rvItem(x.k); const tx = !it ? '' : it.t === 'w' ? it.w.w : it.t === 's' ? it.s.t : it.t === 'b' ? it.en : it.g.n; return '<div class="pstep"><div class="pnum">' + x.no + '</div><div class="pbody"><div class="pname" dir="auto">' + (tx ? L(tx) : '—') + '</div><div class="pmeta">' + (RV_TN[(x.k || 'w')[0]] || '') + ' · قلت «نسيتها» ' + x.no + ' مرة</div></div></div>'; }).join('') + '</div>' : '')
+    + (wt.length ? '<div class="card"><h2>مواضيع محتاجة تركيز</h2>' + wt.map(x => '<div class="pstep" data-act="bt" data-id="' + x.id + '"><div class="pnum">' + x.pc + '%</div><div class="pbody"><div class="pname">' + esc(x.n) + '</div><div class="pmeta">' + x.d + ' من ' + x.c + ' جملة</div><div class="pbar"><div style="width:' + x.pc + '%"></div></div></div></div>').join('') + '</div>' : '')
+    + (missed.length ? '<div class="card"><h2>مش بتعمله</h2><div class="mut">حاجات في التطبيق بقالك أكتر من أسبوع ما استخدمتهاش:</div><div class="chipsx">' + missed.map(x => '<span>' + x[1] + (x[2] ? ' · آخر مرة ' + daysAgo(x[2]) + ' يوم' : ' · لسه ما جربتهاش') + '</span>').join('') + '</div></div>' : '')
+    + (gramLeft > 0 ? '<div class="card"><h2>القواعد</h2><div class="mut">فاضل ' + gramLeft + ' قاعدة من ' + gIdx().length + '.</div><button class="btn sec" data-act="gnext">افتح القاعدة اللي بعدها</button></div>' : '')
+    + vPlan();
+}
 
 // ---------- views ----------
-const TABS = [['plan', 'خطة'], ['today', 'اليوم'], ['bank', 'جمل'], ['conv', 'حوارات'], ['clips', 'مقاطع'], ['lib', 'مكتبة'], ['rev', 'مراجعة'], ['story', 'قصة'], ['me', 'إعدادات']];
+const TABS = [['day', 'النهاردة'], ['rev', 'مراجعة'], ['bank', 'جمل'], ['gram', 'قواعد'], ['conv', 'حوارات'], ['clips', 'مقاطع'], ['lib', 'مكتبة'], ['prog', 'تقدمي'], ['me', 'إعدادات']];
 function nav() { $('#tabs').innerHTML = TABS.map(([k, n]) => `<button data-tab="${k}" class="${S.tab === k ? 'on' : ''}">${n}</button>`).join(''); }
 function wordCard(w, full) {
   return `<div class="wcard"><div class="wh"><div>${L(w.w)} <span class="kd">${KIND_AR[kindOf(w)]}</span>${kindOf(w) === 'word' ? ` <span class="mut">${esc(w.pos || '')}</span>` : ''}</div><div class="ar">${esc(w.ar || (w.enriched === false ? 'لسه من غير شرح' : ''))}</div></div>
@@ -350,12 +624,6 @@ function vLib() {
   ${lt === 'all' || lt === 'words' ? `<div class="card" id="lw"><h2>الكلمات (${W.length})</h2>${wl(W)}</div>` : ''}
   ${lt === 'all' || lt === 'phr' ? `<div class="card" id="lp"><h2>العبارات و Phrasal verbs (${P.length})</h2>${wl(P)}</div>` : ''}
   ${lt === 'all' || lt === 'sents' ? `<div class="card" id="ls"><h2>الجمل (${T.length})</h2>${T.length ? T.map(s => sentCard(s, true) + (s.added === today() ? '<span class="nw">جديد النهاردة</span>' : '')).join('') : '<div class="mut">مفيش جمل لسه. جمل اليوم بتتحفظ هنا تلقائي.</div>'}</div>` : ''}`;
-}
-function vRev() {
-  const d = due();
-  if (!d.length) return `<div class="card"><h2>المراجعة</h2><div class="mut">مفيش كلمات مستحقة دلوقتي. ${S.words.length ? 'كلماتك راجعة في ميعادها.' : 'ضيف كلمات الأول.'}</div></div>`;
-  const w = d[0];
-  return `<div class="card"><h2>مراجعة (${d.length} باقي)</h2><div class="rv"><div class="big">${L(w.w)}</div><button class="btn sec small" data-act="say" data-t="${esc(w.w)}">🔊</button><div class="mut say"></div>${S.peek && ui.review !== w.id ? `<div class="ar">${esc(w.ar || '')}</div>` : ''}${ui.review === w.id ? `<div class="ar">${esc(w.ar || '')}</div>${(w.ex || []).map(e => `<div class="ex">${L(e)}</div>`).join('')}${w.work ? `<div class="note">💡 ${esc(w.work)}</div>` : ''}<div class="row2"><button class="btn del" data-act="rate" data-id="${w.id}" data-v="0">نسيتها</button><button class="btn" data-act="rate" data-id="${w.id}" data-v="1">فاكرها</button></div>` : `<div class="mut">فكر في معناها وإزاي تستخدمها، وبعدين:</div><button class="btn sec" data-act="show" data-id="${w.id}">اظهر الإجابة</button>`}</div><label class="peek"><input type="checkbox" data-act="peek" ${S.peek ? 'checked' : ''}> اظهر المعنى قبل ما أتختبر</label></div>`;
 }
 function vStory() {
   const tw = todayWords().length;
@@ -685,7 +953,7 @@ function vClipOne(id) {
 function render() {
   nav(); $('#hdrDate').textContent = today();
   if (S.tab === 'bank' && !ui.bload) { const need = bCurIds().filter(i => !window.BANKD[i] && !bTried.has(i)); if (need.length) setTimeout(bShow, 0); }
-  $('#app').innerHTML = { plan: vPlan, today: vToday, lib: vLib, bank: vBank, conv: vConv, clips: vClips, rev: vRev, story: vStory, me: vMe }[S.tab]() || vPlan();
+  $('#app').innerHTML = { day: vDayAll, plan: vPlan, today: vToday, lib: vLib, bank: vBank, conv: vConv, clips: vClips, rev: vRev, gram: vGram, prog: vProg, story: vStory, me: vMe }[S.tab]() || vDayAll();
   if (S.tab === 'clips' && ui.cl) { const c = clFind(ui.cl); if (c && c.vid) ytMount(c.vid); }
 }
 
@@ -870,7 +1138,7 @@ async function makeStory() {
   try {
     const r = await gemini(`Write a full, long, natural American English story (about 9 segments, each segment 3 to 4 short sentences, so about 30 sentences total; simple B1 level; a coherent plot with a beginning, a problem and an ending). The story must be about ordinary everyday life (for example family, friends, neighbors, shopping, cooking, travel, a trip, health, school, hobbies, weekend plans). Do NOT set it in a call center, customer service, or any workplace. Pick one everyday topic at random (variety seed: ' + Math.floor(Math.random() * 1000) + ') that uses ALL of these words or phrases naturally: ${ws.map(w => w.w).join(', ')}. Each segment must be easy to read aloud in about 15 seconds.\nReply with JSON {"title":"short title","segs":[{"s":[{"t":"sentence","ar":"Egyptian Arabic meaning"}]}]}`, SYS);
     const segs = (r.segs || []).filter(g => g && g.s && g.s.length); if (!segs.length) throw new Error('EMPTY');
-    ui.story = { title: r.title, segs, used: ws.map(w => w.w) };
+    ui.story = { title: r.title, segs, used: ws.map(w => w.w) }; dayRec().did.story = 1; save();
   } catch (e) { ui.msg = aiErr(e); }
   ui.busy = ''; render();
 }
@@ -899,7 +1167,7 @@ document.addEventListener('click', async e => {
   if (act === 'th') return genDaily(t.dataset.id || '');
   if (act === 'cvopen') { cOpen(t.dataset.id); return; }
   if (act === 'cvback') { ui.cv = null; render(); window.scrollTo(0, 0); return; }
-  if (act === 'cvdone') { S.conv = S.conv || {}; if (S.conv[t.dataset.id]) delete S.conv[t.dataset.id]; else S.conv[t.dataset.id] = 1; save(); const y = window.scrollY; render(); window.scrollTo(0, y); return; }
+  if (act === 'cvdone') { S.conv = S.conv || {}; if (S.conv[t.dataset.id]) delete S.conv[t.dataset.id]; else S.conv[t.dataset.id] = today(); save(); const y = window.scrollY; render(); window.scrollTo(0, y); return; }
   if (act === 'pstep') { pOpen(+t.dataset.id); return; }
   if (act === 'pnext') { pOpen(Math.min(PLAN.length - 1, (S.plan && S.plan.cur || 0) + 1)); return; }
   if (act === 'pback') { S.tab = 'plan'; ui.set = null; ui.sname = ''; save(); render(); window.scrollTo(0, 0); return; }
@@ -919,7 +1187,7 @@ document.addEventListener('click', async e => {
   if (act === 'clplay') { const c = clFind(ui.cl), sg = (c && c.segs || []).filter(x => x.id === t.dataset.id)[0]; if (!sg) return; if (!ytPlay(sg.a, sg.b, sg.id)) { const say = t.closest('.card').querySelector('.clsay'); if (say) say.textContent = 'المشغل لسه بحمّل. استنى ثانية وجرب.'; } return; }
   if (act === 'clnudge') { const c = clFind(ui.cl), sg = (c && c.segs || []).filter(x => x.id === t.dataset.id)[0]; if (!sg) return; const k = t.dataset.k; sg[k] = Math.max(0, Math.round((sg[k] + (+t.dataset.v)) * 10) / 10); if (sg.b <= sg.a) sg.b = sg.a + 1; save(); const y = window.scrollY; render(); window.scrollTo(0, y); return; }
   if (act === 'cldel') { const c = clFind(ui.cl); if (!c) return; c.segs = (c.segs || []).filter(x => x.id !== t.dataset.id); save(); const y = window.scrollY; render(); window.scrollTo(0, y); return; }
-  if (act === 'cldone') { S.clipDone = S.clipDone || {}; if (S.clipDone[t.dataset.id]) delete S.clipDone[t.dataset.id]; else S.clipDone[t.dataset.id] = 1; save(); const y = window.scrollY; render(); window.scrollTo(0, y); return; }
+  if (act === 'cldone') { S.clipDone = S.clipDone || {}; if (S.clipDone[t.dataset.id]) delete S.clipDone[t.dataset.id]; else S.clipDone[t.dataset.id] = today(); save(); const y = window.scrollY; render(); window.scrollTo(0, y); return; }
   if (act === 'cltx') {
     const c = clFind(ui.cl); if (!c || !c.vid) return;
     ui.txbusy = 1; ui.tx = null;
@@ -952,7 +1220,7 @@ document.addEventListener('click', async e => {
   if (act === 'clgem') { const c = clFind(ui.cl), sg = (c && c.segs || []).filter(x => x.id === t.dataset.id)[0]; if (!sg) return; const box = t.closest('.clbox'), say = box.querySelector('.clsay'), res = box.querySelector('.clres'); if (!rec) { try { await startRec(); } catch (err) { say.textContent = aiErr(err); return; } t.textContent = '⏹ وقف'; say.textContent = 'بسجل... اقرا الجملة وبعدين دوس وقف.'; return; } t.disabled = true; t.textContent = '...'; say.textContent = 'بحلل نطقك...'; try { const blob = await stopRec(); const nb = await assess(blob, sg.en); res.innerHTML = nb.gem ? renderGem(nb.gem) : renderAssess(nb); say.textContent = ''; } catch (err) { say.textContent = aiErr(err); } t.disabled = false; t.textContent = 'قيّم بالذكاء الاصطناعي'; return; }
   if (act === 'bl') { ui.bl = t.dataset.id; bShow(); window.scrollTo(0, 0); return; }
   if (act === 'bn') { ui.bn = !ui.bn; bShow(); return; }
-  if (act === 'bdone') { S.bank = S.bank || {}; if (S.bank[t.dataset.id]) delete S.bank[t.dataset.id]; else S.bank[t.dataset.id] = 1; save(); const y = window.scrollY; render(); window.scrollTo(0, y); return; }
+  if (act === 'bdone') { S.bank = S.bank || {}; if (S.bank[t.dataset.id]) delete S.bank[t.dataset.id]; else { S.bank[t.dataset.id] = today(); rvAdd('b:' + t.dataset.id, addDays(1), 0); } save(); const y = window.scrollY; render(); window.scrollTo(0, y); return; }
   if (act === 'bsave') { const x = bItems(t.dataset.id.replace(/-\d+$/, '')).find(z => z.id === t.dataset.id); if (x && !S.sents.some(s => s.t === x.en)) { S.sents.push({ id: uid(), t: x.en, ar: x.ar, added: today() }); save(); } t.textContent = '✓ في المكتبة'; return; }
   if (act === 'lt') { ui.lt = t.dataset.id; render(); window.scrollTo(0, 0); return; }
   if (act === 'tolib') { S.tab = 'lib'; ui.lt = t.dataset.id === 'sents' ? 'sents' : 'all'; save(); render(); window.scrollTo(0, 0); return; }
@@ -1028,3 +1296,53 @@ document.addEventListener('click', e => {
   e.stopImmediatePropagation(); e.preventDefault(); openWs(w);
 }, true);
 dLoad().then(() => { try { dRefresh(); } catch (e) { } render(); });
+
+// ---------- شاشات الخطة والمراجعة والقواعد: الأزرار ----------
+function goTab(k) { S.tab = k; save(); render(); window.scrollTo(0, 0); }
+function dayGo(k) {
+  if (k === 'new') return genDaily();
+  if (k === 'rev') return rvStart();
+  if (k === 'bank') return pOpen((S.plan && S.plan.cur) || 0);
+  if (k === 'gram') { const g = gIdx().find(x => !gDone(x.id)) || gIdx()[0]; if (g) ui.gid = g.id; return goTab('gram'); }
+  if (k === 'conv') { const cur = (S.plan && S.plan.cur) || 0; const c = cIdx().find(x => x.s === cur && !cDone(x.id)) || cIdx().find(x => !cDone(x.id)); if (c) return cOpen(c.id); return goTab('conv'); }
+  if (k === 'story') { ui.src = 'today'; return makeStory(); }
+  if (k === 'clip') return goTab('clips');
+  return goTab('day');
+}
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-act]'); if (!t) return;
+  const a = t.dataset.act, id = t.dataset.id;
+  if (a === 'rvstart') { rvStart(); return; }
+  if (a === 'rvearly') {
+    const A = rvAll();
+    ui.rvq = Object.keys(A).sort((x, y) => String(A[x].d).localeCompare(String(A[y].d))).slice(0, 20);
+    ui.rvi = 0; ui.rvshow = false; ui.rvstat = { ok: 0, hard: 0, no: 0 };
+    render(); window.scrollTo(0, 0); return;
+  }
+  if (a === 'rvshow') { ui.rvshow = true; const y = window.scrollY; render(); window.scrollTo(0, y); return; }
+  if (a === 'rvg') {
+    const v = +t.dataset.v, k = ui.rvq[ui.rvi];
+    rvGrade(k, v);
+    ui.rvstat = ui.rvstat || { ok: 0, hard: 0, no: 0 };
+    ui.rvstat[v === 2 ? 'ok' : v === 1 ? 'hard' : 'no']++;
+    ui.rvshow = false; ui.rvi++;
+    render(); window.scrollTo(0, 0); return;
+  }
+  if (a === 'rvgo') { ui.rvq = null; render(); return; }
+  if (a === 'dgo') { dayGo(id); return; }
+  if (a === 'dstart') { dayGo(dayNext()); return; }
+  if (a === 'dtab') { goTab(id); return; }
+  if (a === 'dtgt') { S.dayT = S.dayT || {}; S.dayT.bank = +id; save(); render(); return; }
+  if (a === 'dtog') { S.dayT = S.dayT || {}; S.dayT[id] = S.dayT[id] === 0 ? 1 : 0; save(); render(); return; }
+  if (a === 'gopen') { ui.gid = id; render(); window.scrollTo(0, 0); return; }
+  if (a === 'gback') { ui.gid = null; render(); window.scrollTo(0, 0); return; }
+  if (a === 'gdone') {
+    S.gram = S.gram || {};
+    if (S.gram[id]) delete S.gram[id];
+    else { S.gram[id] = today(); rvAdd('g:' + id, addDays(14), 1); }
+    save(); render(); return;
+  }
+  if (a === 'gpractice') { const g = gFind(id); if (!g) return; ui.set = (g.t || []).slice(); ui.sname = 'تمرين: ' + g.n; ui.bt = 'all'; ui.bl = 'all'; ui.bn = false; S.tab = 'bank'; save(); bShow(); window.scrollTo(0, 0); return; }
+  if (a === 'gmore') { gMore(id); return; }
+  if (a === 'gnext') { const g = gIdx().find(x => !gDone(x.id)) || gIdx()[0]; if (g) { ui.gid = g.id; goTab('gram'); } return; }
+});
