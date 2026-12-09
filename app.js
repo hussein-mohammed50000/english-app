@@ -454,6 +454,7 @@ function dayNext() { const L2 = daySteps(); return (L2.find(x => !x.done) || L2[
 
 // ---------- الخطة الأسبوعية: الأسبوع بيتقسم لأجزاء، والشكل اليومي ثابت ----------
 const WKD = ['السبت', 'الحد', 'الاتنين', 'التلات', 'الأربع', 'الخميس', 'الجمعة'];
+const WKS = ['سبت', 'حد', 'اتنين', 'تلات', 'أربع', 'خميس', 'جمعة'];
 const dYmd = x => x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0');
 const dAddD = (d, n) => { const x = new Date(d + 'T00:00:00'); x.setDate(x.getDate() + n); return dYmd(x); };
 const dowOf = d => new Date(d + 'T00:00:00').getDay();
@@ -540,7 +541,7 @@ function vWeek() {
   const w = wkFill(wkGet()), st = wkStats(w), g = w.goal || { rev: 120, bank: 120 };
   const di = Math.max(0, Math.min(6, wkIdx(w, today()))), end = dAddD(w.s, 6), rd = di === 6;
   if (!window.GRAM && !gTried) gLoad().then(ok => { if (ok) render(); });
-  const dots = st.days.map((x, i) => '<div style="flex:1;text-align:center;padding:6px 0;border-radius:10px;background:' + (i === di ? 'rgba(45,212,167,.16)' : 'rgba(255,255,255,.04)') + ';border:1px solid ' + (i === di ? 'var(--ac)' : 'transparent') + '"><div style="font-size:10px;color:var(--mut)">' + WKD[i].slice(0, 3) + '</div><div style="font-size:13px;font-weight:700;color:' + (x.tot ? 'var(--ac)' : 'var(--mut)') + '">' + (x.tot ? '✓' : i === di ? '•' : '·') + '</div></div>').join('');
+  const dots = st.days.map((x, i) => '<div style="flex:1;text-align:center;padding:6px 0;border-radius:10px;background:' + (i === di ? 'rgba(45,212,167,.16)' : 'rgba(255,255,255,.04)') + ';border:1px solid ' + (i === di ? 'var(--ac)' : 'transparent') + '"><div style="font-size:10px;color:var(--mut)">' + WKS[i] + '</div><div style="font-size:13px;font-weight:700;color:' + (x.tot ? 'var(--ac)' : 'var(--mut)') + '">' + (x.tot ? '✓' : i === di ? '•' : '·') + '</div></div>').join('');
   const bar = (n, t, lab) => '<div class="mut">' + lab + ' · ' + n + ' من ' + t + '</div><div class="prog"><div style="width:' + (t ? Math.min(100, Math.round(n * 100 / t)) : 0) + '%"></div></div>';
   const thT = bFind(w.th), grT = (w.gr && window.GRAM) ? gFind(w.gr) : null, cvT = w.cv ? cIdx().filter(x => x.id === w.cv)[0] : null;
   const prow = (n, meta, act) => '<div class="pstep" data-act="' + act + '"><div class="pnum">›</div><div class="pbody"><div class="pname">' + esc(n) + '</div><div class="pmeta">' + esc(meta) + '</div></div></div>';
