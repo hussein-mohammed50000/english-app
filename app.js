@@ -449,7 +449,7 @@ function daySteps() {
   out.forEach(x => { x.done = x.tgt === 0 ? true : x.got >= x.tgt; });
   return out;
 }
-const dayPct = () => { const L2 = daySteps(); const d = L2.filter(x => x.done).length; return { d: d, n: L2.length, pc: L2.length ? Math.round(d * 100 / L2.length) : 0 }; };
+const dayPct = () => { const L2 = daySteps().filter(x => x.tgt > 0); const d = L2.filter(x => x.done).length; return { d: d, n: L2.length, pc: L2.length ? Math.round(d * 100 / L2.length) : 0 }; };
 function dayNext() { const L2 = daySteps(); return (L2.find(x => !x.done) || L2[L2.length - 1] || {}).k || 'new'; }
 function vDay() {
   const st = dayStats(), L2 = daySteps(), p = dayPct(), t = dayT();
