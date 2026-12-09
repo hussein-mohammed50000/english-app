@@ -5,14 +5,14 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const today = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
 const uid = () => Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4);
-const defaults = () => ({ words: [], sents: [], days: {}, weak: {}, bank: {}, plan: {}, conv: {}, rv: {}, gram: {}, gx: {}, dayT: {}, tab: 'day' });
+const defaults = () => ({ words: [], sents: [], days: {}, weak: {}, bank: {}, plan: {}, conv: {}, rv: {}, gram: {}, gx: {}, dayT: {}, wk: {}, wkH: {}, tab: 'day' });
 let S; try { S = Object.assign(defaults(), JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { S = defaults(); }
 const save = () => localStorage.setItem(KEY, JSON.stringify(S));
 const gkey = () => localStorage.getItem(GK) || '';
 const akey = () => localStorage.getItem(AK) || '';
 const aregion = () => localStorage.getItem(AR) || '';
 const L = s => `<bdi dir="ltr" class="en">${esc(s)}</bdi>`;
-let ui = { set: null, sname: '', bt: 'greet', bl: 'all', cvl: 'all', cl: null, bn: false, lt: 'all', fresh: null, busy: '', msg: '', story: null, cur: null, review: null, filter: '', open: null, last: null };
+let ui = { set: null, sname: '', bt: 'greet', bl: 'all', cvl: 'all', cl: null, bn: false, lt: 'all', fresh: null, busy: '', msg: '', story: null, cur: null, review: null, filter: '', open: null, last: null, wkopen: false };
 
 // ---------- Gemini text ----------
 const MODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'];
@@ -437,13 +437,13 @@ function dayStats() {
   };
 }
 function daySteps() {
-  const s = dayStats(), t = dayT(), out = [];
-  out.push({ k: 'new', n: 'جديد النهاردة', d: '٥ كلمات + ٥ عبارات + ٥ جمل من موضوع اليوم', got: Math.min(s.newItems, 15), tgt: 15 });
-  const rvT = Math.min(s.due0 || 0, 30);
-  out.push({ k: 'rev', n: 'مراجعة المستحق', d: !s.due0 ? 'مفيش مستحق — لو حبيت راجع بدري' : (s.due0 > 30 ? 'المستحق ' + s.due0 + ' — هدف النهاردة جلسة واحدة (٣٠)' : 'المستحق النهاردة ' + s.due0 + ' عنصر'), got: Math.min(s.revN, rvT), tgt: rvT });
-  if (t.bank) out.push({ k: 'bank', n: 'جمل جديدة من المكتبة', d: 'علّم على جمل حفظتها من خطوتك', got: Math.min(s.bankToday, t.bank), tgt: t.bank });
-  if (t.gram) out.push({ k: 'gram', n: 'قاعدة واحدة', d: 'اقرا قاعدة وافهم أمثلتها', got: Math.min(s.gramToday, 1), tgt: 1 });
-  if (t.conv) out.push({ k: 'conv', n: 'حوار واحد', d: 'اقرا حوار كامل بصوت عالي', got: Math.min(s.convToday, 1), tgt: 1 });
+  const s = dayStats(), t = dayT(), out = [], rd = isRevDay();
+  if (!rd) out.push({ k: 'new', n: 'جديد النهاردة', d: '٥ كلمات + ٥ عبارات + ٥ جمل من موضوع اليوم', got: Math.min(s.newItems, 15), tgt: 15 });
+  const rvT = rd ? (s.due0 || 0) : Math.min(s.due0 || 0, 30);
+  out.push({ k: 'rev', n: rd ? 'مراجعة الأسبوع' : 'مراجعة المستحق', d: !s.due0 ? 'مفيش مستحق — لو حبيت راجع بدري' : rd ? ('يوم المراجعة الخفيف: المستحق كله (' + s.due0 + ') من غير جديد') : (s.due0 > 30 ? 'المستحق ' + s.due0 + ' — هدف النهاردة جلسة واحدة (٣٠)' : 'المستحق النهاردة ' + s.due0 + ' عنصر'), got: Math.min(s.revN, rvT), tgt: rvT });
+  if (!rd && t.bank) out.push({ k: 'bank', n: 'جمل جديدة من المكتبة', d: 'علّم على جمل حفظتها من خطوتك', got: Math.min(s.bankToday, t.bank), tgt: t.bank });
+  if (!rd && t.gram) out.push({ k: 'gram', n: 'قاعدة الأسبوع', d: 'اقرا القاعدة وافهم أمثلتها', got: Math.min(s.gramToday, 1), tgt: 1 });
+  if (!rd && t.conv) out.push({ k: 'conv', n: 'حوار الأسبوع', d: 'اقرا الحوار كامل بصوت عالي', got: Math.min(s.convToday, 1), tgt: 1 });
   if (t.story) out.push({ k: 'story', n: 'قصة من كلماتك', d: 'اسمع كل جزء وقلّده', got: s.story, tgt: 1 });
   if (t.clip && clAll().length) out.push({ k: 'clip', n: 'مقطع واحد', d: 'مقطع من فيلم أو مسلسل: اسمع وقلّد', got: Math.min(s.clipToday, 1), tgt: 1 });
   out.forEach(x => { x.done = x.tgt === 0 ? true : x.got >= x.tgt; });
@@ -451,17 +451,130 @@ function daySteps() {
 }
 const dayPct = () => { const L2 = daySteps().filter(x => x.tgt > 0); const d = L2.filter(x => x.done).length; return { d: d, n: L2.length, pc: L2.length ? Math.round(d * 100 / L2.length) : 0 }; };
 function dayNext() { const L2 = daySteps(); return (L2.find(x => !x.done) || L2[L2.length - 1] || {}).k || 'new'; }
+
+// ---------- الخطة الأسبوعية: الأسبوع بيتقسم لأجزاء، والشكل اليومي ثابت ----------
+const WKD = ['السبت', 'الحد', 'الاتنين', 'التلات', 'الأربع', 'الخميس', 'الجمعة'];
+const dYmd = x => x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0');
+const dAddD = (d, n) => { const x = new Date(d + 'T00:00:00'); x.setDate(x.getDate() + n); return dYmd(x); };
+const dowOf = d => new Date(d + 'T00:00:00').getDay();
+const wkSat = d => dAddD(d, -((dowOf(d) + 1) % 7));
+const wkIdx = (w, d) => Math.round((new Date(d + 'T00:00:00') - new Date(w.s + 'T00:00:00')) / 86400000);
+function wkStats(w) {
+  const out = { days: [], rev: 0, bank: 0, act: 0 };
+  const BK = Object.keys(S.bank || {}), GR = Object.keys(S.gram || {}), CV = Object.keys(S.conv || {}), CL = Object.keys(S.clipDone || {});
+  for (let i = 0; i < 7; i++) {
+    const d = dAddD(w.s, i), r = S.days[d] || {}, did = r.did || {};
+    const nw = (r.words || []).length + (r.sents || []).length;
+    const v = did.rev ? ((did.rev.ok || 0) + (did.rev.hard || 0) + (did.rev.no || 0)) : 0;
+    const b = BK.filter(k => S.bank[k] === d).length;
+    const g = GR.filter(k => S.gram[k] === d).length;
+    const c = CV.filter(k => S.conv[k] === d).length;
+    const cl = CL.filter(k => S.clipDone[k] === d).length;
+    const st = did.story ? 1 : 0;
+    const tot = nw + v + b + g + c + cl + st;
+    out.rev += v; out.bank += b;
+    if (tot) out.act++;
+    out.days.push({ d: d, nw: nw, v: v, b: b, g: g, c: c, cl: cl, st: st, tot: tot });
+  }
+  return out;
+}
+function wkArchive(w) {
+  const st = wkStats(w);
+  S.wkH = S.wkH || {};
+  S.wkH[w.s] = { n: w.n || 1, th: w.th || '', gr: w.gr || '', cv: w.cv || '', act: st.act, rev: st.rev, bank: st.bank };
+  const ks = Object.keys(S.wkH).sort();
+  while (ks.length > 12) delete S.wkH[ks.shift()];
+}
+function wkGet() {
+  S.wk = S.wk || {};
+  const w = S.wk, s0 = wkSat(today());
+  if (!w.s) { w.s = s0; w.n = 1; w.goal = { rev: 120, bank: 120 }; w.used = { th: [], gr: [], cv: [] }; save(); }
+  else if (w.s !== s0) {
+    if (w.s > s0) w.s = s0;
+    let guard = 0;
+    while (w.s < s0 && guard++ < 60) { wkArchive(w); w.s = dAddD(w.s, 7); w.n = (w.n || 1) + 1; }
+    if (w.s !== s0) w.s = s0;
+    w.th = ''; w.gr = ''; w.cv = '';
+    w.goal = w.goal || { rev: 120, bank: 120 };
+    w.used = w.used || { th: [], gr: [], cv: [] };
+    save();
+  }
+  return w;
+}
+function wkFill(w) {
+  let ch = false;
+  if (!w.goal) { w.goal = { rev: 120, bank: 120 }; ch = true; }
+  if (!w.used) { w.used = { th: [], gr: [], cv: [] }; ch = true; }
+  const u = w.used;
+  if (!w.th) {
+    const cur = (S.plan && S.plan.cur) || 0;
+    const ids = (((PLAN[cur] || {}).ids) || []).concat(bIdx().map(t => t.id));
+    let pick = '', i, t;
+    for (i = 0; i < ids.length; i++) { t = bFind(ids[i]); if (!t) continue; if (u.th.indexOf(ids[i]) >= 0) continue; if (bTopicDone(ids[i]) >= t.c) continue; pick = ids[i]; break; }
+    if (!pick) {
+      u.th = [];
+      for (i = 0; i < bIdx().length; i++) { if (bTopicDone(bIdx()[i].id) < bIdx()[i].c) { pick = bIdx()[i].id; break; } }
+    }
+    if (!pick && bIdx().length) pick = bIdx()[0].id;
+    if (pick) { w.th = pick; if (u.th.indexOf(pick) < 0) u.th.push(pick); ch = true; }
+  }
+  if (!w.gr && window.GRAM && gIdx().length) {
+    let g = null, i;
+    for (i = 0; i < gIdx().length; i++) { if (!gDone(gIdx()[i].id) && u.gr.indexOf(gIdx()[i].id) < 0) { g = gIdx()[i]; break; } }
+    if (!g) { for (i = 0; i < gIdx().length; i++) { if (!gDone(gIdx()[i].id)) { g = gIdx()[i]; break; } } }
+    if (!g) g = gIdx()[0];
+    if (g) { w.gr = g.id; if (u.gr.indexOf(g.id) < 0) u.gr.push(g.id); ch = true; }
+  }
+  if (!w.cv && cIdx().length) {
+    let c = null, i;
+    for (i = 0; i < cIdx().length; i++) { if (!cDone(cIdx()[i].id) && u.cv.indexOf(cIdx()[i].id) < 0) { c = cIdx()[i]; break; } }
+    if (!c) { for (i = 0; i < cIdx().length; i++) { if (!cDone(cIdx()[i].id)) { c = cIdx()[i]; break; } } }
+    if (!c) c = cIdx()[0];
+    if (c) { w.cv = c.id; if (u.cv.indexOf(c.id) < 0) u.cv.push(c.id); ch = true; }
+  }
+  if (ch) save();
+  return w;
+}
+const isRevDay = () => wkIdx(wkGet(), today()) === 6;
+function vWeek() {
+  const w = wkFill(wkGet()), st = wkStats(w), g = w.goal || { rev: 120, bank: 120 };
+  const di = Math.max(0, Math.min(6, wkIdx(w, today()))), end = dAddD(w.s, 6), rd = di === 6;
+  if (!window.GRAM && !gTried) gLoad().then(ok => { if (ok) render(); });
+  const dots = st.days.map((x, i) => '<div style="flex:1;text-align:center;padding:6px 0;border-radius:10px;background:' + (i === di ? 'rgba(45,212,167,.16)' : 'rgba(255,255,255,.04)') + ';border:1px solid ' + (i === di ? 'var(--ac)' : 'transparent') + '"><div style="font-size:10px;color:var(--mut)">' + WKD[i].slice(0, 3) + '</div><div style="font-size:13px;font-weight:700;color:' + (x.tot ? 'var(--ac)' : 'var(--mut)') + '">' + (x.tot ? '✓' : i === di ? '•' : '·') + '</div></div>').join('');
+  const bar = (n, t, lab) => '<div class="mut">' + lab + ' · ' + n + ' من ' + t + '</div><div class="prog"><div style="width:' + (t ? Math.min(100, Math.round(n * 100 / t)) : 0) + '%"></div></div>';
+  const thT = bFind(w.th), grT = (w.gr && window.GRAM) ? gFind(w.gr) : null, cvT = w.cv ? cIdx().filter(x => x.id === w.cv)[0] : null;
+  const prow = (n, meta, act) => '<div class="pstep" data-act="' + act + '"><div class="pnum">›</div><div class="pbody"><div class="pname">' + esc(n) + '</div><div class="pmeta">' + esc(meta) + '</div></div></div>';
+  let h = '<div class="card"><h2>خطة الأسبوع ' + (w.n || 1) + '</h2><div class="mut">' + w.s + ' ← ' + end + ' · يوم ' + (di + 1) + ' من ٧ · ' + (rd ? 'النهاردة مراجعة خفيفة' : 'النهاردة يوم دراسة') + '</div><div style="display:flex;gap:4px;margin:10px 0">' + dots + '</div>'
+    + bar(st.act, 6, 'أيام اشتغلت فيها') + bar(st.rev, g.rev, 'مراجعة') + bar(st.bank, g.bank, 'جمل من المكتبة')
+    + '<div class="mut" style="margin-top:12px">الجزء بتاع الأسبوع ده — هو اللي بيتغير كل أسبوع، والشكل اليومي ثابت:</div>'
+    + prow('موضوع الأسبوع: ' + (thT ? thT.n : 'بيتحمّل'), thT ? (bTopicDone(w.th) + ' من ' + thT.c + ' جملة') : '', 'wkt')
+    + prow('قاعدة الأسبوع: ' + (grT ? grT.n : 'بيتحمّل'), gDone(w.gr) ? 'خلصتها ✓' : (grT ? 'شرح + أمثلة' : ''), 'wkg')
+    + prow('حوار الأسبوع: ' + (cvT ? cvT.n : 'بيتحمّل'), cDone(w.cv) ? 'خلصته ✓' : (cvT ? cvT.c + ' تبادل' : ''), 'wkc')
+    + '<button class="btn sec" data-act="wkopen">' + (ui.wkopen ? 'اقفل خطة الأسبوع' : 'خطة الأسبوع كاملة') + '</button></div>';
+  if (!ui.wkopen) return h;
+  const rows = st.days.map((x, i) => {
+    const meta = i > di ? 'لسه' : (x.tot ? ('جديد ' + x.nw + ' · مراجعة ' + x.v + ' · جمل ' + x.b + (x.g ? ' · قاعدة' : '') + (x.c ? ' · حوار' : '') + (x.st ? ' · قصة' : '') + (x.cl ? ' · مقطع' : '')) : (i === di ? 'لسه مبدأتش النهاردة' : 'مفيش نشاط'));
+    return '<div class="pstep ' + (x.tot ? 'done' : i === di ? 'now' : '') + '"><div class="pnum">' + (x.tot ? '✓' : (i + 1)) + '</div><div class="pbody"><div class="pname">' + WKD[i] + (i === 6 ? ' · مراجعة خفيفة' : ' · دراسة') + '</div><div class="pmeta">' + esc(meta) + '</div></div></div>';
+  }).join('');
+  const prevK = Object.keys(S.wkH || {}).sort().filter(k => k < w.s).pop();
+  const pv = prevK ? S.wkH[prevK] : null;
+  return h + '<div class="card"><h2>الأسبوع يوم بيوم</h2><div class="mut">الشكل ثابت كل يوم: جديد ← مراجعة ← قواعد ← حوار ← قصة ← مقطع. اللي بيتغير هو الجزء: موضوع الأسبوع وقاعدته وحواره. يوم الجمعة مراجعة خفيفة من غير جديد.</div>' + rows
+    + (pv ? '<div class="note">الأسبوع ' + pv.n + ': ' + pv.act + ' أيام · ' + pv.rev + ' مراجعة · ' + pv.bank + ' جملة.</div>' : '') + '</div>'
+    + '<div class="card"><h2>أهداف الأسبوع</h2><div class="mut">هدف المراجعة (عناصر في الأسبوع)</div><div class="seg">' + [90, 120, 150, 180].map(n => '<button data-act="wkgoal" data-id="rev:' + n + '" class="' + (g.rev === n ? 'on' : '') + '">' + n + '</button>').join('') + '</div>'
+    + '<div class="mut" style="margin-top:8px">جمل من المكتبة (في الأسبوع)</div><div class="seg">' + [60, 120, 180, 240].map(n => '<button data-act="wkgoal" data-id="bank:' + n + '" class="' + (g.bank === n ? 'on' : '') + '">' + n + '</button>').join('') + '</div>'
+    + '<div class="mut" style="margin-top:8px">الأسبوع بيبدأ السبت ويخلص الجمعة. كل ما أسبوع يخلص، التطبيق يفتح أسبوع جديد لوحده بموضوع وقاعدة وحوار جداد، ويسجّل اللي عملته في الأسبوع اللي فات.</div></div>';
+}
 function vDay() {
   const st = dayStats(), L2 = daySteps(), p = dayPct(), t = dayT();
   const cur = (S.plan && S.plan.cur) || 0, cs = PLAN[cur] || { n: '', d: '' };
   const nx = dayNext();
   const row = x => '<div class="pstep ' + (x.done ? 'done' : x.k === nx ? 'now' : '') + '" data-act="dgo" data-id="' + x.k + '"><div class="pnum">' + (x.done ? '✓' : (L2.indexOf(x) + 1)) + '</div><div class="pbody"><div class="pname">' + esc(x.n) + '</div><div class="pmeta">' + esc(x.d) + ' · ' + x.got + '/' + (x.tgt || '—') + '</div><div class="pbar"><div style="width:' + (x.tgt ? Math.min(100, Math.round(x.got * 100 / x.tgt)) : 100) + '%"></div></div></div></div>';
-  return '<div class="card"><h2>خطة النهاردة</h2><div class="mut">' + today() + ' · ' + (p.d === p.n ? 'خلصت خطة النهاردة ✓' : 'فاضل ' + (p.n - p.d) + ' ' + (p.n - p.d === 1 ? 'خطوة' : 'خطوات')) + '</div>'
+  return vWeek() + '<div class="card"><h2>خطة النهاردة</h2><div class="mut">' + today() + ' · ' + (p.d === p.n ? 'خلصت خطة النهاردة ✓' : 'فاضل ' + (p.n - p.d) + ' ' + (p.n - p.d === 1 ? 'خطوة' : 'خطوات')) + '</div>'
     + '<div class="prog"><div style="width:' + p.pc + '%"></div></div><div class="mut">' + p.d + ' من ' + p.n + ' خطوات (' + p.pc + '%)</div>'
     + '<div class="stats"><div><b>' + st.streak + '</b><small>يوم ورا بعض</small></div><div><b>' + st.dueNow + '</b><small>مستحق للمراجعة</small></div><div><b>' + st.newItems + '</b><small>جديد النهاردة</small></div></div>'
     + '<button class="btn" data-act="dstart">' + (p.d === p.n ? 'ابدأ مراجعة زيادة' : 'كمّل من الخطوة اللي بعدها ←') + '</button>'
     + (p.d === p.n ? '<div class="note ok">النهاردة كملت. أي حاجة زيادة بتحسب لك برضه.</div>' : '')
-    + '<div class="mut" style="margin-top:8px">الترتيب مقصود: جديد ← مراجعة ← قواعد ← حوار ← قصة ← مقطع. لو مش فاضي لكل ده، اعمل أول خطوتين بس وهما الأهم.</div></div>'
+    + '<div class="mut" style="margin-top:8px">' + (isRevDay() ? 'النهاردة يوم مراجعة خفيف: مفيش جديد، راجع المستحق كله. لو فاضي خد قصة أو مقطع، وبكرة نبدأ أسبوع جديد.' : 'الترتيب مقصود: جديد ← مراجعة ← قواعد ← حوار ← قصة ← مقطع. لو مش فاضي لكل ده، اعمل أول خطوتين بس وهما الأهم.') + '</div></div>'
     + '<div class="card"><h2>خطوات النهاردة</h2>' + L2.map(row).join('') + '<div class="mut" style="margin-top:10px">دوس على أي خطوة تروح لها.</div></div>'
     + '<div class="card"><h2>خطتك الكبيرة</h2><div class="mut">إنت في الخطوة ' + (cur + 1) + ' من ' + PLAN.length + ': <b>' + esc(cs.n) + '</b></div><div class="mut">' + esc(cs.d || '') + '</div><button class="btn sec" data-act="pstep" data-id="' + cur + '">افتح الخطوة دي</button><button class="btn sec" data-act="dtab" data-id="prog">شوف تقدمك كله</button></div>'
     + '<div class="card"><h2>ظبط الخطة</h2><div class="mut">جمل جديدة في اليوم</div><div class="seg">' + [10, 20, 30, 40].map(n => '<button data-act="dtgt" data-id="' + n + '" class="' + (t.bank === n ? 'on' : '') + '">' + n + '</button>').join('') + '</div>'
@@ -1304,8 +1417,8 @@ function dayGo(k) {
   if (k === 'new') return genDaily();
   if (k === 'rev') return rvStart();
   if (k === 'bank') return pOpen((S.plan && S.plan.cur) || 0);
-  if (k === 'gram') { const g = gIdx().find(x => !gDone(x.id)) || gIdx()[0]; if (g) ui.gid = g.id; return goTab('gram'); }
-  if (k === 'conv') { const cur = (S.plan && S.plan.cur) || 0; const c = cIdx().find(x => x.s === cur && !cDone(x.id)) || cIdx().find(x => !cDone(x.id)); if (c) return cOpen(c.id); return goTab('conv'); }
+  if (k === 'gram') { const w = wkGet(), wg = (w.gr && !gDone(w.gr)) ? gFind(w.gr) : null; const g = wg || gIdx().find(x => !gDone(x.id)) || gIdx()[0]; if (g) ui.gid = g.id; return goTab('gram'); }
+  if (k === 'conv') { const w = wkGet(), wc = w.cv ? cIdx().filter(x => x.id === w.cv && !cDone(x.id))[0] : null; const cur = (S.plan && S.plan.cur) || 0; const c = wc || cIdx().find(x => x.s === cur && !cDone(x.id)) || cIdx().find(x => !cDone(x.id)); if (c) return cOpen(c.id); return goTab('conv'); }
   if (k === 'story') { ui.src = 'today'; return makeStory(); }
   if (k === 'clip') return goTab('clips');
   return goTab('day');
@@ -1335,6 +1448,11 @@ document.addEventListener('click', e => {
   if (a === 'dtab') { goTab(id); return; }
   if (a === 'dtgt') { S.dayT = S.dayT || {}; S.dayT.bank = +id; save(); render(); return; }
   if (a === 'dtog') { S.dayT = S.dayT || {}; S.dayT[id] = S.dayT[id] === 0 ? 1 : 0; save(); render(); return; }
+  if (a === 'wkopen') { ui.wkopen = !ui.wkopen; const y = window.scrollY; render(); window.scrollTo(0, y); return; }
+  if (a === 'wkt') { const w = wkGet(); if (!w.th) return; ui.set = [w.th]; ui.sname = 'موضوع الأسبوع: ' + ((bFind(w.th) || {}).n || ''); ui.bt = w.th; ui.bl = 'all'; ui.bn = false; S.tab = 'bank'; save(); bShow(); window.scrollTo(0, 0); return; }
+  if (a === 'wkg') { const w = wkGet(); if (w.gr) { ui.gid = w.gr; goTab('gram'); } return; }
+  if (a === 'wkc') { const w = wkGet(); if (w.cv) cOpen(w.cv); return; }
+  if (a === 'wkgoal') { const w = wkGet(), p = String(id || '').split(':'); if (p.length === 2) { w.goal = w.goal || {}; w.goal[p[0]] = +p[1]; save(); render(); } return; }
   if (a === 'gopen') { ui.gid = id; render(); window.scrollTo(0, 0); return; }
   if (a === 'gback') { ui.gid = null; render(); window.scrollTo(0, 0); return; }
   if (a === 'gdone') {
