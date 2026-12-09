@@ -336,11 +336,22 @@ function rvSync() {
 function rvDue() {
   rvSync();
   const t = today(), A = rvAll(), out = [];
-  Object.keys(A).forEach(k => { const e = A[k]; if (e && e.d && e.d <= t) out.push(k); });
+  Object.keys(A).forEach(k => { const e = A[k]; if (e && e.d && e.d <= t && !isWorkKey(k)) out.push(k); });
   out.sort((a, b) => ((A[a].b || 0) - (A[b].b || 0)) || String(A[a].d).localeCompare(String(A[b].d)));
   return out;
 }
 const rvTopicOf = k => k.slice(2).replace(/-\d+$/, '');
+
+// ---------- مفيش محتوى شغل هنا: الشغل مكانه تطبيق خدمة العملاء ----------
+const WORK_TOPICS = ['job','wk','warehouse','small','small2','cust','shift','overtime','delivery2','newjob','commute','safe','phone2','money3','d_work','d_boss','d_delivery','d_interview2','followup','interview'];
+const WORK_RE = /\b(shifts?|boss|warehouse|overtime|supervisor|colleagues?|coworkers?|customers?|manager|invoices?|employees?|resume|call cent(er|re)|clock in|day off|stock room)\b/i;
+function isWorkKey(k) {
+  if (!k) return false;
+  if (k[0] === 'b') return WORK_TOPICS.indexOf(rvTopicOf(k)) > -1;
+  if (k[0] === 'w') { const w = S.words.find(x => x.id === k.slice(2)); if (!w) return false; return WORK_RE.test(String(w.w || '') + ' ' + (w.ex || []).join(' ') + ' ' + String(w.wsit || '')); }
+  if (k[0] === 's') { const x = S.sents.find(y => y.id === k.slice(2)); if (!x) return false; return WORK_RE.test(String(x.t || '')); }
+  return false;
+}
 function rvItem(k) {
   if (!k) return null;
   const t = k[0], id = k.slice(2);
@@ -1309,8 +1320,8 @@ function dRefresh() {
 }
 async function pickSents(topics, dayN, usedS, n) {
   const out = [];
-  let idx = topics && topics.length ? bIdx().filter(t => topics.indexOf(t.id) > -1) : [];
-  if (!idx.length) idx = bIdx().filter(t => t.c > 2);
+  let idx = topics && topics.length ? bIdx().filter(t => topics.indexOf(t.id) > -1 && WORK_TOPICS.indexOf(t.id) < 0) : [];
+  if (!idx.length) idx = bIdx().filter(t => t.c > 2 && WORK_TOPICS.indexOf(t.id) < 0);
   if (!idx.length) return out;
   for (let i = 0; i < n; i++) {
     const t = idx[(((dayN * 3 + i * 7) % idx.length) + idx.length) % idx.length];
