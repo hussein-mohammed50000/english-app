@@ -439,7 +439,8 @@ function dayStats() {
 function daySteps() {
   const s = dayStats(), t = dayT(), out = [];
   out.push({ k: 'new', n: 'جديد النهاردة', d: '٥ كلمات + ٥ عبارات + ٥ جمل من موضوع اليوم', got: Math.min(s.newItems, 15), tgt: 15 });
-  out.push({ k: 'rev', n: 'مراجعة المستحق', d: s.due0 ? 'المستحق النهاردة ' + s.due0 + ' عنصر' : 'مفيش مستحق — لو حبيت راجع بدري', got: Math.min(s.revN, Math.max(s.due0, s.revN)), tgt: Math.max(s.due0, 0) });
+  const rvT = Math.min(s.due0 || 0, 30);
+  out.push({ k: 'rev', n: 'مراجعة المستحق', d: !s.due0 ? 'مفيش مستحق — لو حبيت راجع بدري' : (s.due0 > 30 ? 'المستحق ' + s.due0 + ' — هدف النهاردة جلسة واحدة (٣٠)' : 'المستحق النهاردة ' + s.due0 + ' عنصر'), got: Math.min(s.revN, rvT), tgt: rvT });
   if (t.bank) out.push({ k: 'bank', n: 'جمل جديدة من المكتبة', d: 'علّم على جمل حفظتها من خطوتك', got: Math.min(s.bankToday, t.bank), tgt: t.bank });
   if (t.gram) out.push({ k: 'gram', n: 'قاعدة واحدة', d: 'اقرا قاعدة وافهم أمثلتها', got: Math.min(s.gramToday, 1), tgt: 1 });
   if (t.conv) out.push({ k: 'conv', n: 'حوار واحد', d: 'اقرا حوار كامل بصوت عالي', got: Math.min(s.convToday, 1), tgt: 1 });
