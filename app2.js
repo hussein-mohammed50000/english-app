@@ -1,0 +1,1348 @@
+'use strict';
+// ---------- state ----------
+const KEY = 'eng.v1', GK = 'eng.gkey', AK = 'eng.akey', AR = 'eng.aregion';
+const $ = s => document.querySelector(s);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const today = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+const uid = () => Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4);
+const defaults = () => ({ words: [], sents: [], days: {}, weak: {}, bank: {}, plan: {}, conv: {}, rv: {}, gram: {}, gx: {}, dayT: {}, tab: 'day' });
+let S; try { S = Object.assign(defaults(), JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { S = defaults(); }
+const save = () => localStorage.setItem(KEY, JSON.stringify(S));
+const gkey = () => localStorage.getItem(GK) || '';
+const akey = () => localStorage.getItem(AK) || '';
+const aregion = () => localStorage.getItem(AR) || '';
+const L = s => `<bdi dir="ltr" class="en">${esc(s)}</bdi>`;
+let ui = { set: null, sname: '', bt: 'greet', bl: 'all', cvl: 'all', cl: null, bn: false, lt: 'all', fresh: null, busy: '', msg: '', story: null, cur: null, review: null, filter: '', open: null, last: null };
+
+// ---------- Gemini text ----------
+const MODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'];
+const GWAIT = [0, 800, 2000, 4000];
+async function gfetch(url, opts) {
+  let last = 0;
+  for (let i = 0; i < GWAIT.length; i++) {
+    if (GWAIT[i]) await new Promise(res => setTimeout(res, GWAIT[i]));
+    let r;
+    try { r = await fetch(url, opts); } catch (e) { if (i >= 1) throw new Error('NET'); continue; }
+    if (r.status === 500 || r.status === 502 || r.status === 503 || r.status === 504) { last = r.status; continue; }
+    return r;
+  }
+  throw new Error(last ? 'BUSY' : 'NET');
+}
+async function gemini(prompt, system, audio) {
+  const key = gkey(); if (!key) throw new Error('NOKEY');
+  const body = { contents: [{ role: 'user', parts: [{ text: prompt }].concat(audio ? [{ inline_data: { mime_type: 'audio/wav', data: audio } }] : []) }], generationConfig: { responseMimeType: 'application/json', temperature: 0.7 } };
+  if (system) body.systemInstruction = { parts: [{ text: system }] };
+  let lastErr;
+  for (const m of MODELS) {
+    let r;
+    try { r = await gfetch('https://generativelanguage.googleapis.com/v1beta/models/' + m + ':generateContent', { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body) }); } catch (e) { if (e.message === 'BUSY') throw e; lastErr = e; continue; }
+    if (r.status === 404) { lastErr = new Error('MODEL'); continue; }
+    if (r.status === 400 || r.status === 403) { const j = await r.json().catch(() => ({})); throw new Error(/API key|API_KEY|permission/i.test(JSON.stringify(j)) ? 'BADKEY' : 'BAD:' + ((j.error && j.error.message) || r.status)); }
+    if (r.status === 429) throw new Error('QUOTA');
+    if (!r.ok) { lastErr = new Error('HTTP' + r.status); continue; }
+    const j = await r.json();
+    const txt = ((j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || []).filter(p => !p.thought && p.text).map(p => p.text).join('');
+    const clean = txt.trim().replace(/^```(?:json)?/i, '').replace(/```$/, '').trim();
+    try { return JSON.parse(clean); } catch (e) { throw new Error('EMPTY'); }
+  }
+  throw lastErr || new Error('MODEL');
+}
+function aiErr(e) {
+  const m = String(e.message || e);
+  try { console.warn('[ai]', m); } catch (x) {}
+  const t = { NOKEY: 'حط مفتاح Gemini الأول من تبويب الإعدادات.', BADKEY: 'المفتاح مش مقبول. انسخه كامل من Google AI Studio.', QUOTA: 'خلصت حصتك المجانية من جوجل. مش هترجع في ثواني، استنى شوية أو ارجع بكرة وجرب.', BUSY: 'جوجل مشغول دلوقتي وجربت أكتر من مرة. استنى دقيقة وجرب تاني.', NET: 'مفيش نت أو الخدمة مش مفتوحة من شبكتك.', MODEL: 'الموديل مش متاح بالمفتاح ده حاليا.', EMPTY: 'الرد جه غير مفهوم. جرب تاني.', NOAZ: 'حط مفتاح Azure والمنطقة الأول من الإعدادات.', BADAZ: 'مفتاح Azure أو المنطقة غلط.', NOMIC: 'المتصفح مش واخد إذن الميكروفون. اسمح له من إعدادات الموقع.', NOSPEECH: 'مسمعتش صوت واضح. قرّب من الميكروفون وجرب تاني.' }[m];
+  if (t) return t;
+  if (m.indexOf('HTTP') === 0) return 'جوجل مردتش صح دلوقتي. استنى دقيقة وجرب تاني.';
+  if (m.indexOf('BAD:') === 0) return 'جوجل رفضت الطلب. اتأكد إن المفتاح صح وإن الموديل متاح، وجرب تاني.';
+  return 'حصلت مشكلة. استنى دقيقة وجرب تاني.';
+}
+// ---------- Gemini: سكريبت كامل من فيديو يوتيوب ----------
+const YT_PROMPT = 'Watch this video and write down everything that is said, in order. Split the speech into short sentences: one sentence per item, each a complete thought as spoken, about 5 to 15 words. Do not merge two sentences, do not summarise, do not skip anything. For every sentence give these fields: "en" = the exact English words that are spoken, no translation, no rewriting; "a" and "b" = the start and end time in seconds from the beginning of the video as numbers with decimals (for example 12.4), b bigger than a, covering only that sentence; "ph" = the sentence written in plain English letters the way it really sounds when spoken fast, like a pronunciation guide a learner can read out loud, so reductions, linking and swallowed sounds are written as they sound, not letter by letter, and the words that run together are joined with a hyphen. Example: "What are you doing" gives "wuddaya doin". "say" = the same spoken form written in Arabic letters exactly the way an Egyptian would read it out loud, example "واتـشا دُوين". "stress" = the one English word in the sentence that carries the main stress. "blend" = the group of English words that run together and how they sound, like "what are you → واتشا", or "" if nothing blends. Ignore music, silence and anything that is not speech. If the video is longer than 12 minutes, transcribe only the first 12 minutes. Reply ONLY with JSON in exactly this shape: {"sentences":[{"en":"the sentence","a":12.4,"b":16.1,"ph":"wuddaya doin","say":"واتـشا دُوين","stress":"doing","blend":"what are you → واتشا"}]}';
+function ytSec(v) {
+  if (typeof v === 'number') return v;
+  const s = String(v == null ? '' : v).trim(); if (!s) return NaN;
+  if (/^\d+(\.\d+)?$/.test(s)) return +s;
+  const p = s.split(':').map(x => parseFloat(x));
+  if (!p.length || p.some(x => !isFinite(x))) return NaN;
+  return p.reduce((t, x) => t * 60 + x, 0);
+}
+function ytSegs(d) {
+  const arr = Array.isArray(d) ? d : ((d && (d.sentences || d.segments || d.lines)) || []);
+  const out = [];
+  (Array.isArray(arr) ? arr : []).forEach(x => {
+    if (!x) return;
+    const en = String(x.en || x.text || x.s || '').replace(/\s+/g, ' ').trim();
+    const a = ytSec(x.a != null ? x.a : x.start), b = ytSec(x.b != null ? x.b : x.end);
+    if (!en || !isFinite(a) || !isFinite(b) || a < 0) return;
+    if (b <= a || b - a > 45) return;
+    const ph = String(x.ph || x.phon || x.phonetic || '').replace(/\s+/g, ' ').trim();
+    const say = String(x.say || x.spoken || x.ar_say || '').replace(/\s+/g, ' ').trim();
+    const stress = String(x.stress || x.stressed || '').replace(/\s+/g, ' ').trim();
+    const blend = String(x.blend || x.links || '').replace(/\s+/g, ' ').trim();
+    out.push({ a: Math.round(a * 10) / 10, b: Math.round(b * 10) / 10, en: en, ph: ph, say: say, stress: stress, blend: blend });
+  });
+  out.sort((p, q) => p.a - q.a);
+  const t0 = Date.now().toString(36);
+  return out.map((s, i) => ({ id: 't' + t0 + i, a: s.a, b: s.b, en: s.en, ph: s.ph, say: s.say, stress: s.stress, blend: s.blend, ar: '', tip: '' }));
+}
+async function gemYT(url) {
+  const key = gkey(); if (!key) throw new Error('NOKEY');
+  let lastErr = new Error('MODEL');
+  const again = () => { const s = String(lastErr.message); return s.indexOf('CUT:') === 0 || s === 'EMPTY' || s === 'NOSENT'; };
+  for (const cap of [0, 300]) {
+    for (const m of MODELS) {
+      const parts = [{ file_data: { file_uri: url } }];
+      if (cap) parts[0].video_metadata = { start_offset: '0s', end_offset: cap + 's' };
+      parts.push({ text: YT_PROMPT });
+      const body = { contents: [{ role: 'user', parts: parts }], generationConfig: { responseMimeType: 'application/json', temperature: 0.1 } };
+      let r;
+      try { r = await gfetch('https://generativelanguage.googleapis.com/v1beta/models/' + m + ':generateContent', { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body) }); }
+      catch (e) { lastErr = e; break; }
+      if (r.status === 404) { lastErr = new Error('MODEL'); continue; }
+      const j = await r.json().catch(() => ({}));
+      if (r.status === 400 || r.status === 403) {
+        const msg = String((j.error && j.error.message) || ('HTTP' + r.status)).replace(/\s+/g, ' ');
+        if (/api key|API_KEY|permission/i.test(msg)) throw new Error('BADKEY');
+        lastErr = new Error('BAD:' + msg.slice(0, 160)); break;
+      }
+      if (r.status === 429) throw new Error('QUOTA');
+      if (!r.ok) { lastErr = new Error('HTTP' + r.status); continue; }
+      const cand = (j.candidates || [])[0];
+      if (!cand) { const pf = j.promptFeedback || {}; lastErr = new Error(pf.blockReason ? 'REF:' + pf.blockReason : 'EMPTY'); break; }
+      const txt = ((cand.content && cand.content.parts) || []).filter(p => !p.thought && p.text).map(p => p.text).join('');
+      const clean = String(txt).trim().replace(/^```(?:json)?/i, '').replace(/```$/, '').trim();
+      let data = null;
+      try { data = JSON.parse(clean); } catch (e) { data = null; }
+      if (!data) { lastErr = new Error('CUT:' + (cand.finishReason || '?')); break; }
+      const segs = ytSegs(data);
+      if (!segs.length) { lastErr = new Error('NOSENT'); break; }
+      return { segs: segs, model: m, capped: !!cap };
+    }
+    if (!cap && !again()) break;
+  }
+  throw lastErr;
+}
+function hlStress(en, w) {
+  const t = esc(en); if (!w) return t;
+  const e = esc(w).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  try {
+    const re = new RegExp('(^|[^A-Za-z\'])(' + e + ')(?=[^A-Za-z\']|$)', 'i');
+    return t.replace(re, (m, p1, p2) => p1 + '<span style="color:var(--warn);font-weight:800;display:inline">' + p2 + '</span>');
+  } catch (x) { return t; }
+}
+function phHTML(s, big) {
+  if (!s.ph) return '';
+  return '<div dir="ltr" style="color:var(--ac2);font-weight:700;font-size:' + (big ? 17 : 14) + 'px;margin:4px 0 1px">' + esc(s.ph) + '</div>';
+}
+function sayHTML(s, big) {
+  if (!s.say) return '';
+  return '<div dir="rtl" style="color:var(--warn);font-weight:600;font-size:' + (big ? 15 : 13) + 'px;margin:0 0 4px;opacity:.92">' + esc(s.say) + '</div>';
+}
+function sayNote(s) {
+  let o = '';
+  if (s.stress) o += '<div class="mut">التركيز على: <span dir="ltr"><b style="color:var(--warn)">' + esc(s.stress) + '</b></span></div>';
+  if (s.blend) o += '<div class="mut">بيلزقوا: <span dir="ltr">' + esc(s.blend) + '</span></div>';
+  return o;
+}
+function txErr(e) {
+  const m = String((e && e.message) || e);
+  if (m === 'NOKEY') return 'مفيش مفتاح Gemini. حطه من تبويب الإعدادات الأول.';
+  if (m === 'BADKEY') return 'المفتاح مش مقبول للفيديو. اتأكد إنه من Google AI Studio ومفعّل.';
+  if (m === 'QUOTA') return 'خلصت الحصة المجانية دلوقتي. استنى شوية وجرب تاني.';
+  if (m === 'NET') return 'مفيش نت، أو جوجل مش مفتوحة من الشبكة اللي إنت عليها.';
+  if (m === 'MODEL') return 'الموديل مش متاح بالمفتاح ده.';
+  if (m.indexOf('REF:') === 0) return 'جوجل رفضت الفيديو (' + m.slice(4) + '). جرّب فيديو تاني.';
+  if (m.indexOf('CUT:') === 0) return 'الرد اتقطع قبل ما يخلص (' + m.slice(4) + '). جرّب فيديو أقصر أو أول ١٢ دقيقة بس.';
+  if (m === 'NOSENT') return 'رد بس مفيش جمل فيها توقيت. جرّب فيديو تاني.';
+  if (m === 'EMPTY') return 'الرد جه فاضي. جرّب تاني.';
+  if (m === 'BUSY') return 'جوجل مشغول دلوقتي وجربت أكتر من مرة. استنى دقيقة وجرب تاني.';
+  if (m.indexOf('HTTP') === 0) return 'جوجل مردتش صح دلوقتي. استنى دقيقة وجرب تاني.';
+  if (m.indexOf('BAD:') === 0) return 'جوجل رفضت الطلب. اتأكد إن الفيديو عام وإن المفتاح صح، وجرب تاني.';
+  return 'حصلت مشكلة. استنى دقيقة وجرب تاني.';
+}
+const SYS = 'You are an English coach for an Egyptian Arabic speaker who wants natural, everyday American English for daily life (home, family, friends, shopping, food, travel, health, hobbies, social situations). Use natural American English. Explanations in simple Egyptian Arabic. Reply ONLY with JSON.';
+const WORD_SHAPE = '{"w":"word or phrase","kind":"word|phrasal|idiom|phrase","pos":"part of speech","ar":"short Egyptian Arabic meaning","ex":["2 natural everyday American example sentences"],"work":"one sentence in Egyptian Arabic: when and where in daily life you would say it (add a work note only if it is naturally a work word)","reg":"formal|neutral|casual|slang","colloc":["2-4 common word combinations"],"ask":"one example of how to say it in a real everyday situation"}';
+const TOPICS = ['family and home', 'friends and social plans', 'shopping and prices', 'food, cooking and restaurants', 'travel and transport', 'health and the doctor', 'weather and seasons', 'hobbies and free time', 'phone, apps and the internet', 'neighbors and the city', 'feelings and opinions', 'school and learning'];
+const kindOf = w => ['word', 'phrasal', 'idiom', 'phrase'].includes(w.kind) ? w.kind : (/\s/.test(String(w.w || '').trim()) ? 'phrase' : 'word');
+const KIND_AR = { word: 'كلمة', phrasal: 'Phrasal verb', idiom: 'تعبير', phrase: 'عبارة' };
+const isPhr = w => kindOf(w) !== 'word';
+
+// ---------- Gemini TTS ----------
+const TTS = ['gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts'];
+const audioCache = new Map(); let player = null;
+function pcmToWav(pcm, rate) {
+  const b = new ArrayBuffer(44 + pcm.byteLength), v = new DataView(b), w = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+  w(0, 'RIFF'); v.setUint32(4, 36 + pcm.byteLength, true); w(8, 'WAVE'); w(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, pcm.byteLength, true);
+  new Uint8Array(b, 44).set(new Uint8Array(pcm)); return b;
+}
+async function geminiTTS(text) {
+  const key = gkey(); if (!key) throw new Error('NOKEY');
+  let lastErr;
+  for (const m of TTS) {
+    const body = { contents: [{ parts: [{ text }] }], generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Kore' } } } } };
+    let r; try { r = await gfetch('https://generativelanguage.googleapis.com/v1beta/models/' + m + ':generateContent', { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body) }); } catch (e) { if (e.message === 'BUSY') throw e; lastErr = e; continue; }
+    if (r.status === 404) { lastErr = new Error('MODEL'); continue; }
+    if (r.status === 429) throw new Error('QUOTA');
+    if (r.status === 400 || r.status === 403) { const j = await r.json().catch(() => ({})); if (/API key|API_KEY|permission/i.test(JSON.stringify(j))) throw new Error('BADKEY'); lastErr = new Error('MODEL'); continue; }
+    if (!r.ok) { lastErr = new Error('HTTP' + r.status); continue; }
+    const j = await r.json();
+    const part = ((j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || []).find(p => p.inlineData);
+    if (!part) { lastErr = new Error('EMPTY'); continue; }
+    const bin = atob(part.inlineData.data), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+    if (String.fromCharCode(...u.slice(0, 4)) === 'RIFF') return URL.createObjectURL(new Blob([u], { type: 'audio/wav' }));
+    const rm = /rate=(\d+)/.exec(part.inlineData.mimeType || ''); const rate = rm ? +rm[1] : 24000;
+    return URL.createObjectURL(new Blob([pcmToWav(u.buffer, rate)], { type: 'audio/wav' }));
+  }
+  throw lastErr || new Error('MODEL');
+}
+function browserSpeak(text) {
+  if (!('speechSynthesis' in window)) return false;
+  speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); u.lang = 'en-US'; u.rate = 0.9;
+  const v = speechSynthesis.getVoices().find(x => x.lang === 'en-US'); if (v) u.voice = v; speechSynthesis.speak(u); return true;
+}
+async function speak(text, noteId) {
+  const note = noteId ? $('#' + noteId) : null; const say = t => { if (note) note.textContent = t; };
+  if (player) { try { player.pause(); } catch (e) { } }
+  if (!gkey()) { if (!browserSpeak(text)) say('مفيش صوت متاح.'); else say('صوت المتصفح (حط مفتاح Gemini لصوت أحسن).'); return; }
+  say('بجهز الصوت...');
+  try {
+    let url = audioCache.get(text); if (!url) { url = await geminiTTS(text); audioCache.set(text, url); }
+    player = new Audio(url); await player.play(); say('');
+  } catch (e) { if (browserSpeak(text)) say('صوت Gemini مش شغال (' + aiErr(e) + ') فشغلت صوت المتصفح.'); else say(aiErr(e)); }
+}
+
+// ---------- recording + Azure pronunciation assessment ----------
+let rec = null;
+async function startRec() {
+  let stream; try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); } catch (e) { throw new Error('NOMIC'); }
+  const mt = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'].find(t => window.MediaRecorder && MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t)); let mr; try { mr = mt ? new MediaRecorder(stream, { mimeType: mt }) : new MediaRecorder(stream); } catch (e) { stream.getTracks().forEach(t => t.stop()); throw new Error('BAD:المتصفح مش بيدعم التسجيل. جرب كروم.'); } const chunks = [];
+  mr.ondataavailable = e => chunks.push(e.data);
+  rec = { mr, chunks, stream, started: Date.now() };
+  mr.start();
+}
+function stopRec() {
+  return new Promise(res => {
+    const r = rec; rec = null;
+    r.mr.onstop = () => { r.stream.getTracks().forEach(t => t.stop()); res(new Blob(r.chunks, { type: r.mr.mimeType })); };
+    r.mr.stop();
+  });
+}
+async function toWav16(blob) {
+  const ctx = new (window.AudioContext || window.webkitAudioContext)();
+  let buf; try { buf = await ctx.decodeAudioData(await blob.arrayBuffer()); } catch (e) { throw new Error('NOSPEECH'); } ctx.close();
+  const off = new OfflineAudioContext(1, Math.ceil(buf.duration * 16000), 16000), src = off.createBufferSource();
+  src.buffer = buf; src.connect(off.destination); src.start();
+  const out = await off.startRendering(), f = out.getChannelData(0), pcm = new Int16Array(f.length);
+  let peak = 0; for (let i = 0; i < f.length; i++) { const s = Math.max(-1, Math.min(1, f[i])); pcm[i] = s < 0 ? s * 0x8000 : s * 0x7fff; peak = Math.max(peak, Math.abs(s)); }
+  return { wav: pcmToWav(pcm.buffer, 16000), sec: buf.duration, peak };
+}
+function b64(buf) { const u = new Uint8Array(buf); let s = ''; for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode.apply(null, u.subarray(i, i + 8192)); return btoa(s); }
+async function assessGemini(wav, ref) {
+  const sys = 'You are a kind, honest English pronunciation coach for an Egyptian Arabic speaker who who wants clear everyday American English. You hear a recording of the learner reading a sentence. First transcribe EXACTLY what you hear, literally, even if it differs from the target sentence. Do not auto-correct. Then compare with the target. Common Egyptian-speaker issues: th (as t/s/z/d), v (as f/b), p (as b), short/long vowels, final consonants, word stress. Never invent problems you cannot hear. If the audio is silent or unclear, set level to "unclear". Write all tips in Egyptian Arabic colloquial; keep English words in English. Return only JSON.';
+  const q = 'Target ' + (ref.trim().split(/\s+/).length === 1 ? 'WORD (single word; judge only this word)' : 'sentence') + ': "' + ref + '"\nReturn JSON: {"heard": string (literal transcript), "correct": true if a native American listener would clearly understand it as the target (boolean), "level": "great"|"good"|"needs_work"|"unclear", "missed": [words from target not said or clearly wrong], "focus": [{"word": string, "sound": string like "th" or "v" or "" , "tip": short Egyptian Arabic tip on how to make the sound}], "summary": one short Egyptian Arabic sentence}. At most 4 focus items.';
+  const r = await gemini(q, sys, b64(wav)); r.single = ref.trim().split(/\s+/).length === 1; return r;
+}
+function renderGem(j) {
+  let lv = { great: ['good', 'ممتاز تقريبا'], good: ['good', 'كويس'], needs_work: ['mid', 'محتاج شغل'], unclear: ['bad', 'مش واضح'] }[j.level] || ['mid', 'تقدير'];
+  if (j.single && typeof j.correct === 'boolean') lv[0] = j.correct ? 'good' : 'bad', lv[1] = j.correct ? 'نطقتها صح' : 'محتاجة تصليح';
+  const foc = (Array.isArray(j.focus) ? j.focus : []).slice(0, 4);
+  foc.forEach(f => { const p = String(f.sound || '').toLowerCase().trim(); if (p && p.length <= 3) { const x = S.weak[p] || { n: 0 }; x.n++; S.weak[p] = x; } });
+  save();
+  return `<div class="assess"><div class="scores"><div class="sc ${lv[0]}" style="grid-column:1/-1"><b style="font-size:20px">${lv[1]}</b><small>تقدير تقريبي مش درجة رسمية</small></div></div>
+  <div class="note"><b>اللي سمعته منك:</b><br><span dir="ltr">${esc(j.heard || '')}</span></div>
+  ${foc.length ? '<div class="note"><b>ركز على:</b><br>' + foc.map(f => `<span dir="ltr">${esc(f.word)}</span>${f.sound ? ' (صوت ' + L(f.sound) + ')' : ''}: ${esc(f.tip || '')}`).join('<br>') + '</div>' : ''}
+  ${j.summary ? '<div class="mut">' + esc(j.summary) + '</div>' : ''}
+  <div class="mut">ده تقدير من Gemini بيسمع تسجيلك، ممكن يغلط أو يفوّت. مش بديل لمدرس أو لتقييم رسمي. التسجيل بيتبعت لجوجل.</div></div>`;
+}
+async function assess(blob, ref) {
+  const { wav, sec, peak } = await toWav16(blob);
+  if (peak < 0.02 || sec < 0.7) throw new Error('NOSPEECH');
+  if (sec > 45) throw new Error('BAD:التسجيل طويل. سجل جملة واحدة.');
+  if (!(akey() && aregion())) { if (!gkey()) throw new Error('NOKEY'); return { gem: await assessGemini(wav, ref) }; }
+  if (sec > 29) throw new Error('BAD:التسجيل أطول من 30 ثانية. سجل جملة أقصر.');
+  const cfg = btoa(JSON.stringify({ ReferenceText: ref, GradingSystem: 'HundredMark', Granularity: 'Phoneme', Dimension: 'Comprehensive', EnableMiscue: 'True' }));
+  let r; try { r = await fetch('https://' + aregion().trim() + '.stt.speech.microsoft.com/speech/recognition/conversation/cognitiveservices/v1?language=en-US&format=detailed', { method: 'POST', headers: { 'Ocp-Apim-Subscription-Key': akey().trim(), 'Content-Type': 'audio/wav; codecs=audio/pcm; samplerate=16000', 'Pronunciation-Assessment': cfg, Accept: 'application/json' }, body: wav }); } catch (e) { throw new Error('NET'); }
+  if (r.status === 401 || r.status === 403 || r.status === 404) throw new Error('BADAZ');
+  if (r.status === 429) throw new Error('QUOTA');
+  if (!r.ok) throw new Error('HTTP' + r.status);
+  const j = await r.json();
+  const nb = j.NBest && j.NBest[0]; if (!nb || j.RecognitionStatus !== 'Success') throw new Error('NOSPEECH');
+  return nb;
+}
+function scoreCls(n) { return n >= 80 ? 'good' : n >= 60 ? 'mid' : 'bad'; }
+function renderAssess(nb) {
+  const pa = nb.PronunciationAssessment || nb;
+  const A = Math.round(pa.AccuracyScore), F = Math.round(pa.FluencyScore), C = Math.round(pa.CompletenessScore), P = Math.round(pa.PronScore);
+  const words = (nb.Words || []).map(w => { const a = w.PronunciationAssessment || {}; const sc = Math.round(a.AccuracyScore || 0); const bad = (w.Phonemes || []).filter(p => p.PronunciationAssessment && p.PronunciationAssessment.AccuracyScore < 60).map(p => p.Phoneme); const err = a.ErrorType && a.ErrorType !== 'None' ? a.ErrorType : ''; return { w: w.Word, sc, bad, err }; });
+  words.forEach(w => w.bad.forEach(p => { const x = S.weak[p] || { n: 0 }; x.n++; S.weak[p] = x; }));
+  save();
+  const worst = words.filter(w => w.sc < 70 || w.err).sort((a, b) => a.sc - b.sc).slice(0, 4);
+  return `<div class="assess"><div class="scores"><div class="sc ${scoreCls(P)}"><b>${P}</b><small>الإجمالي</small></div><div class="sc ${scoreCls(A)}"><b>${A}</b><small>النطق</small></div><div class="sc ${scoreCls(F)}"><b>${F}</b><small>الطلاقة</small></div><div class="sc ${scoreCls(C)}"><b>${C}</b><small>الاكتمال</small></div></div>
+  <div class="wl" dir="ltr">${words.map(w => `<span class="w ${w.err === 'Omission' ? 'bad' : scoreCls(w.sc)}">${esc(w.w)}</span>`).join(' ')}</div>
+  ${worst.length ? '<div class="note"><b>ركز على:</b><br>' + worst.map(w => `${L(w.w)} (${w.err === 'Omission' ? 'مسمعتهاش' : w.sc + '%'})${w.bad.length ? ' صوت: ' + L(w.bad.join(' ، ')) : ''}`).join('<br>') + '</div>' : '<div class="note">نطقك واضح على الجملة دي.</div>'}
+  <div class="mut">التقييم من Azure على النطق الأمريكي. الأخضر 80+، الأصفر 60 لـ79، الأحمر أقل.</div></div>`;
+}
+function recBlock(id, ref) {
+  return `<div class="recbox" data-ref="${esc(ref)}"><div class="row2"><button class="btn sec small" data-act="say" data-t="${esc(ref)}">🔊 اسمع</button><button class="btn small recbtn" data-act="rec" data-t="${esc(ref)}">🎙 سجل</button></div><div class="mut say"></div><div class="res"></div></div>`;
+}
+async function onRec(btn) {
+  const box = btn.closest('.recbox'), ref = btn.dataset.t, say = box.querySelector('.say'), res = box.querySelector('.res');
+  if (!rec) {
+    try { await startRec(); } catch (e) { say.textContent = aiErr(e); return; }
+    btn.textContent = '⏹ وقف'; btn.classList.add('live'); say.textContent = 'بسجل... اقرا الجملة وبعدين دوس وقف.'; return;
+  }
+  btn.disabled = true; btn.textContent = '...'; say.textContent = 'بحلل نطقك...';
+  try { const blob = await stopRec(); const nb = await assess(blob, ref); res.innerHTML = nb.gem ? renderGem(nb.gem) : renderAssess(nb); say.textContent = ''; } catch (e) { say.textContent = aiErr(e); }
+  btn.disabled = false; btn.classList.remove('live'); btn.textContent = '🎙 سجل تاني';
+}
+
+// ---------- data helpers ----------
+const SRS = [0, 1, 3, 7, 14, 30];
+const addDays = n => { const d = new Date(); d.setDate(d.getDate() + n); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+function addWord(o) {
+  const k = String(o.w || '').trim(); if (!k) return null;
+  const ex = S.words.find(x => x.w.toLowerCase() === k.toLowerCase()); if (ex) return ex;
+  const w = Object.assign({ id: uid(), w: k, added: today(), box: 0, due: today(), ex: [], colloc: [] }, o, { w: k });
+  S.words.push(w); const d = S.days[today()] || (S.days[today()] = { words: [], sents: [] }); d.words.push(w.id); return w;
+}
+function addSent(t, ar) { t = String(t || '').trim(); if (!t || S.sents.find(x => x.t === t)) return null; const s = { id: uid(), t, ar: ar || '', added: today() }; S.sents.push(s); (S.days[today()] || (S.days[today()] = { words: [], sents: [] })).sents.push(s.id); return s; }
+const todayWords = () => ((S.days[today()] || {}).words || []).map(id => S.words.find(w => w.id === id)).filter(Boolean);
+const todaySents = () => ((S.days[today()] || {}).sents || []).map(id => S.sents.find(w => w.id === id)).filter(Boolean);
+const due = () => S.words.filter(w => w.due <= today());
+const streak = () => { let n = 0; for (let i = 0; ; i++) { const d = S.days[addDays(-i)]; if (d && (d.words.length || d.sents.length)) n++; else if (i === 0) continue; else break; } return n; };
+if (S.tab === 'plan' || S.tab === 'today' || S.tab === 'story') S.tab = 'day';
+
+// ---------- review engine: كلمات وعبارات وجمل وقواعد كلهم بيتراجعوا بنفس النظام ----------
+const RBOX = [0, 1, 3, 7, 14, 30, 60, 120];
+const rvAll = () => (S.rv = S.rv || {});
+const rvGet = k => rvAll()[k] || null;
+function rvAdd(k, due, box) { const A = rvAll(); if (!A[k]) A[k] = { b: box || 0, d: due || today(), s: 0, ok: 0, no: 0, l: '' }; return A[k]; }
+function dayRec() { const d = today(); const r = S.days[d] || (S.days[d] = { words: [], sents: [] }); r.did = r.did || {}; return r; }
+function rvLog(g) { const D = dayRec().did; const v = D.rev = D.rev || { ok: 0, hard: 0, no: 0 }; v[g === 2 ? 'ok' : g === 1 ? 'hard' : 'no']++; }
+function rvGrade(k, g) {
+  const r = rvAdd(k, today(), 0); r.s = (r.s || 0) + 1; r.l = today();
+  if (g === 0) { r.no = (r.no || 0) + 1; r.b = 0; r.d = today(); }
+  else if (g === 1) { r.d = addDays(1); }
+  else { r.ok = (r.ok || 0) + 1; r.b = Math.min(RBOX.length - 1, (r.b || 0) + 1); r.d = addDays(RBOX[r.b] || 1); }
+  rvLog(g); save();
+}
+function rvSync() {
+  const A = rvAll();
+  S.words.forEach(w => { if (!A['w:' + w.id]) A['w:' + w.id] = { b: w.box || 0, d: w.due || today(), s: 0, ok: 0, no: 0, l: '' }; });
+  S.sents.forEach(s => { if (!A['s:' + s.id]) A['s:' + s.id] = { b: 0, d: s.added || today(), s: 0, ok: 0, no: 0, l: '' }; });
+  Object.keys(S.bank || {}).forEach(id => { if (!A['b:' + id]) A['b:' + id] = { b: 0, d: S.bank[id] || today(), s: 0, ok: 0, no: 0, l: '' }; });
+  Object.keys(S.gram || {}).forEach(id => { if (!A['g:' + id]) A['g:' + id] = { b: 1, d: S.gram[id] || today(), s: 0, ok: 0, no: 0, l: '' }; });
+}
+function rvDue() {
+  rvSync();
+  const t = today(), A = rvAll(), out = [];
+  Object.keys(A).forEach(k => { const e = A[k]; if (e && e.d && e.d <= t) out.push(k); });
+  out.sort((a, b) => ((A[a].b || 0) - (A[b].b || 0)) || String(A[a].d).localeCompare(String(A[b].d)));
+  return out;
+}
+const rvTopicOf = k => k.slice(2).replace(/-\d+$/, '');
+function rvItem(k) {
+  if (!k) return null;
+  const t = k[0], id = k.slice(2);
+  if (t === 'w') { const w = S.words.find(x => x.id === id); return w ? { t: 'w', k: k, w: w } : null; }
+  if (t === 's') { const s = S.sents.find(x => x.id === id); return s ? { t: 's', k: k, s: s } : null; }
+  if (t === 'b') { const tp = rvTopicOf(k), n = +id.slice(tp.length + 1), row = (window.BANKD[tp] || [])[n - 1]; return row ? { t: 'b', k: k, en: row[0], ar: row[1], tp: tp } : null; }
+  if (t === 'g') { const g = (window.GRAM || []).find(x => x.id === id); return g ? { t: 'g', k: k, g: g } : null; }
+  return null;
+}
+const RV_TN = { w: 'كلمة أو عبارة', s: 'جملة', b: 'جملة', g: 'قاعدة' };
+async function rvStart() {
+  const q = rvDue(), tps = [];
+  q.forEach(k => { if (k[0] === 'b') { const tp = rvTopicOf(k); if (!window.BANKD[tp] && tps.indexOf(tp) < 0) tps.push(tp); } });
+  if (tps.length) await bLoad(tps);
+  ui.rvq = q.slice(0, 30); ui.rvi = 0; ui.rvshow = false; ui.rvstat = { ok: 0, hard: 0, no: 0 };
+  render(); window.scrollTo(0, 0);
+}
+const rvMastered = () => { const A = rvAll(); return Object.keys(A).filter(k => (A[k].b || 0) >= 4).length; };
+function rvStatLine() {
+  const A = rvAll(), ks = Object.keys(A);
+  const now = rvDue().length;
+  const soon = ks.filter(k => { const e = A[k]; return e.d > today() && e.d <= addDays(2); }).length;
+  return { all: ks.length, now: now, soon: soon, mast: rvMastered() };
+}
+function vRev() {
+  const st = rvStatLine();
+  if (ui.rvq && ui.rvq.length && ui.rvi < ui.rvq.length) return vRevCard();
+  if (ui.rvq && ui.rvi >= ui.rvq.length) {
+    const s = ui.rvstat || { ok: 0, hard: 0, no: 0 }, n = s.ok + s.hard + s.no;
+    ui.rvq = null;
+    return '<div class="card"><h2>خلصت المراجعة ✓</h2><div class="stats"><div><b>' + n + '</b><small>راجعتهم</small></div><div><b>' + s.ok + '</b><small>فاكرها</small></div><div><b>' + s.hard + '</b><small>صعبة</small></div><div><b>' + s.no + '</b><small>نسيتها</small></div></div>'
+      + '<div class="note ok">اللي قلت عليه «نسيتها» رجع تاني في المراجعة، واللي فاكرها هيبعد أكتر. النظام بيوسّع المسافات لوحده.</div>'
+      + '<div class="mut">المستحق تاني: ' + rvDue().length + ' · بكرة وبعده: ' + rvStatLine().soon + '</div></div>'
+      + '<div class="card"><h2>حالتك</h2><div class="mut">كل اللي في المراجعة: ' + st.all + ' عنصر · متقن: ' + st.mast + '</div><button class="btn sec" data-act="rvgo">شوف اللي مستحق تاني</button></div>';
+  }
+  const c = { w: 0, s: 0, b: 0, g: 0 };
+  rvDue().forEach(k => { c[k[0]] = (c[k[0]] || 0) + 1; });
+  if (!st.now) return '<div class="card"><h2>المراجعة</h2><div class="mut">مفيش حاجة مستحقة دلوقتي. كله راجع في ميعاده.</div><div class="stats"><div><b>' + st.all + '</b><small>في المراجعة</small></div><div><b>' + st.soon + '</b><small>قريب</small></div><div><b>' + st.mast + '</b><small>متقن</small></div></div><div class="note">أول ما توصل ميعاد أي عنصر هيتحط هنا لوحده. تقدر تراجع بدري في أي وقت.</div><button class="btn sec" data-act="rvearly">راجع بدري</button></div>';
+  return '<div class="card"><h2>المراجعة</h2><div class="mut">كلمات وعبارات وجمل وقواعد — كلهم في طابور واحد. بتتراجع قبل ما تنسى، واللي بتنساه بيرجع أسرع.</div>'
+    + '<div class="stats"><div><b>' + st.now + '</b><small>مستحق النهاردة</small></div><div><b>' + st.all + '</b><small>الكل</small></div><div><b>' + st.soon + '</b><small>قريب</small></div><div><b>' + st.mast + '</b><small>متقن</small></div></div>'
+    + '<div class="chipsx">' + [['w', 'كلمة'], ['s', 'جملة مكتبة'], ['b', 'جملة جاهزة'], ['g', 'قاعدة']].filter(x => c[x[0]]).map(x => '<span>' + x[1] + ' × ' + c[x[0]] + '</span>').join('') + '</div>'
+    + '<button class="btn" data-act="rvstart">ابدأ المراجعة (' + Math.min(30, st.now) + ')</button>'
+    + '<div class="mut" style="margin-top:8px">الجلسة بحد أقصى ٣٠ عنصر عشان تخلصها. الباقي بيكمل بعدها.</div></div>';
+}
+function vRevCard() {
+  const k = ui.rvq[ui.rvi], it = rvItem(k), e = rvGet(k) || { b: 0 };
+  if (!it) { ui.rvi++; return vRev(); }
+  const n = ui.rvq.length, left = n - ui.rvi;
+  const rev = (it.t === 's' || it.t === 'b') && (e.b || 0) >= 2 && ui.rvi % 3 === 2;
+  let front = '', back = '', say = '';
+  if (it.t === 'w') {
+    front = L(it.w.w); say = it.w.w;
+    back = '<div class="ar">' + esc(it.w.ar || '') + '</div>' + (it.w.wsit ? '<div class="wsit">بتتقال فين: ' + esc(it.w.wsit) + '</div>' : '')
+      + (it.w.ex || []).slice(0, 2).map(x => '<div class="ex">' + L(x) + '</div>').join('')
+      + (it.w.work ? '<div class="note">💡 ' + esc(it.w.work) + '</div>' : '');
+  } else if (it.t === 's') {
+    if (rev) { front = '<div class="ar" style="font-size:19px">' + esc(it.s.ar || '') + '</div>'; back = '<div class="big">' + L(it.s.t) + '</div>'; say = it.s.t; }
+    else { front = L(it.s.t); back = '<div class="ar">' + esc(it.s.ar || '') + '</div>'; say = it.s.t; }
+  } else if (it.t === 'b') {
+    const tp = bFind(it.tp);
+    if (rev) { front = '<div class="ar" style="font-size:19px">' + esc(it.ar) + '</div>'; back = '<div class="big">' + L(it.en) + '</div>'; say = it.en; }
+    else { front = L(it.en); back = '<div class="ar">' + esc(it.ar) + '</div>' + (tp ? '<div class="mut">موضوع: ' + esc(tp.n) + '</div>' : ''); say = it.en; }
+  } else {
+    front = '<div style="font-size:19px;font-weight:700">' + esc(it.g.n) + '</div>';
+    const b0 = (it.g.r || [])[0] || {};
+    back = '<div class="ar">' + esc(b0.h || '') + '</div><div class="ex">' + esc(b0.x || '') + '</div>' + ((b0.ex || []).slice(0, 2).map(x => '<div class="ex">' + L(x[0]) + '</div><div class="ar">' + esc(x[1] || '') + '</div>').join(''));
+  }
+  const bar = Math.round((n - left) * 100 / n);
+  return '<div class="card"><h2>مراجعة · ' + RV_TN[it.t] + '</h2><div class="prog"><div style="width:' + bar + '%"></div></div><div class="mut">' + (n - left) + ' من ' + n + ' · فاضل ' + left + '</div></div>'
+    + '<div class="card"><div class="rv"><div class="mut">' + (rev ? 'قولها بالإنجليزي' : 'إيه معناها وإزاي تستخدمها؟') + '</div><div class="big">' + front + '</div>'
+    + (say ? '<button class="btn sec small" data-act="say" data-t="' + esc(say) + '">🔊 اسمع</button><div class="mut say"></div>' : '')
+    + (ui.rvshow ? '<div style="text-align:start;margin-top:10px">' + back + '</div><div class="row2" style="display:flex;gap:8px;margin-top:12px"><button class="btn del" data-act="rvg" data-v="0">نسيتها</button><button class="btn sec" data-act="rvg" data-v="1">صعبة</button><button class="btn" data-act="rvg" data-v="2">فاكرها</button></div>'
+      : '<button class="btn" data-act="rvshow">اظهر الإجابة</button>') + '</div></div>';
+}
+
+// ---------- خطة اليوم: بلان واحد بالترتيب ----------
+function dayT() {
+  const d = S.dayT = S.dayT || {};
+  return { bank: d.bank || 20, rev: d.rev || 30, story: d.story !== 0, clip: d.clip !== 0, gram: d.gram !== 0, conv: d.conv !== 0 };
+}
+function daySnap() { const r = dayRec(); if (r.due0 == null) { r.due0 = rvDue().length; save(); } return r; }
+function dayStats() {
+  const r = daySnap(), D = r.did || {};
+  const rev = D.rev || { ok: 0, hard: 0, no: 0 };
+  const revN = (rev.ok || 0) + (rev.hard || 0) + (rev.no || 0);
+  return {
+    newItems: todayWords().length + todaySents().length,
+    bankToday: Object.keys(S.bank || {}).filter(k => S.bank[k] === today()).length,
+    revN: revN, due0: r.due0 || 0, dueNow: rvDue().length,
+    convToday: Object.keys(S.conv || {}).filter(k => S.conv[k] === today()).length,
+    clipToday: Object.keys(S.clipDone || {}).filter(k => S.clipDone[k] === today()).length,
+    gramToday: Object.keys(S.gram || {}).filter(k => S.gram[k] === today()).length,
+    story: D.story ? 1 : 0, streak: streak()
+  };
+}
+function daySteps() {
+  const s = dayStats(), t = dayT(), out = [];
+  out.push({ k: 'new', n: 'جديد النهاردة', d: '٥ كلمات + ٥ عبارات + ٥ جمل من موضوع اليوم', got: Math.min(s.newItems, 15), tgt: 15 });
+  out.push({ k: 'rev', n: 'مراجعة المستحق', d: s.due0 ? 'المستحق النهاردة ' + s.due0 + ' عنصر' : 'مفيش مستحق — لو حبيت راجع بدري', got: Math.min(s.revN, Math.max(s.due0, s.revN)), tgt: Math.max(s.due0, 0) });
+  if (t.bank) out.push({ k: 'bank', n: 'جمل جديدة من المكتبة', d: 'علّم على جمل حفظتها من خطوتك', got: Math.min(s.bankToday, t.bank), tgt: t.bank });
+  if (t.gram) out.push({ k: 'gram', n: 'قاعدة واحدة', d: 'اقرا قاعدة وافهم أمثلتها', got: Math.min(s.gramToday, 1), tgt: 1 });
+  if (t.conv) out.push({ k: 'conv', n: 'حوار واحد', d: 'اقرا حوار كامل بصوت عالي', got: Math.min(s.convToday, 1), tgt: 1 });
+  if (t.story) out.push({ k: 'story', n: 'قصة من كلماتك', d: 'اسمع كل جزء وقلّده', got: s.story, tgt: 1 });
+  if (t.clip && clAll().length) out.push({ k: 'clip', n: 'مقطع واحد', d: 'مقطع من فيلم أو مسلسل: اسمع وقلّد', got: Math.min(s.clipToday, 1), tgt: 1 });
+  out.forEach(x => { x.done = x.tgt === 0 ? true : x.got >= x.tgt; });
+  return out;
+}
+const dayPct = () => { const L2 = daySteps(); const d = L2.filter(x => x.done).length; return { d: d, n: L2.length, pc: L2.length ? Math.round(d * 100 / L2.length) : 0 }; };
+function dayNext() { const L2 = daySteps(); return (L2.find(x => !x.done) || L2[L2.length - 1] || {}).k || 'new'; }
+function vDay() {
+  const st = dayStats(), L2 = daySteps(), p = dayPct(), t = dayT();
+  const cur = (S.plan && S.plan.cur) || 0, cs = PLAN[cur] || { n: '', d: '' };
+  const nx = dayNext();
+  const row = x => '<div class="pstep ' + (x.done ? 'done' : x.k === nx ? 'now' : '') + '" data-act="dgo" data-id="' + x.k + '"><div class="pnum">' + (x.done ? '✓' : (L2.indexOf(x) + 1)) + '</div><div class="pbody"><div class="pname">' + esc(x.n) + '</div><div class="pmeta">' + esc(x.d) + ' · ' + x.got + '/' + (x.tgt || '—') + '</div><div class="pbar"><div style="width:' + (x.tgt ? Math.min(100, Math.round(x.got * 100 / x.tgt)) : 100) + '%"></div></div></div></div>';
+  return '<div class="card"><h2>خطة النهاردة</h2><div class="mut">' + today() + ' · ' + (p.d === p.n ? 'خلصت خطة النهاردة ✓' : 'فاضل ' + (p.n - p.d) + ' خطوة') + '</div>'
+    + '<div class="prog"><div style="width:' + p.pc + '%"></div></div><div class="mut">' + p.d + ' من ' + p.n + ' خطوات (' + p.pc + '%)</div>'
+    + '<div class="stats"><div><b>' + st.streak + '</b><small>يوم ورا بعض</small></div><div><b>' + st.dueNow + '</b><small>مستحق للمراجعة</small></div><div><b>' + st.newItems + '</b><small>جديد النهاردة</small></div></div>'
+    + '<button class="btn" data-act="dstart">' + (p.d === p.n ? 'ابدأ مراجعة زيادة' : 'كمّل من الخطوة اللي بعدها ←') + '</button>'
+    + (p.d === p.n ? '<div class="note ok">النهاردة كملت. أي حاجة زيادة بتحسب لك برضه.</div>' : '')
+    + '<div class="mut" style="margin-top:8px">الترتيب مقصود: جديد ← مراجعة ← قواعد ← حوار ← قصة ← مقطع. لو مش فاضي لكل ده، اعمل أول خطوتين بس وهما الأهم.</div></div>'
+    + '<div class="card"><h2>خطوات النهاردة</h2>' + L2.map(row).join('') + '<div class="mut" style="margin-top:10px">دوس على أي خطوة تروح لها.</div></div>'
+    + '<div class="card"><h2>خطتك الكبيرة</h2><div class="mut">إنت في الخطوة ' + (cur + 1) + ' من ' + PLAN.length + ': <b>' + esc(cs.n) + '</b></div><div class="mut">' + esc(cs.d || '') + '</div><button class="btn sec" data-act="pstep" data-id="' + cur + '">افتح الخطوة دي</button><button class="btn sec" data-act="dtab" data-id="prog">شوف تقدمك كله</button></div>'
+    + '<div class="card"><h2>ظبط الخطة</h2><div class="mut">جمل جديدة في اليوم</div><div class="seg">' + [10, 20, 30, 40].map(n => '<button data-act="dtgt" data-id="' + n + '" class="' + (t.bank === n ? 'on' : '') + '">' + n + '</button>').join('') + '</div>'
+    + '<div class="mut" style="margin-top:8px">الخطوات الاختيارية</div><div class="seg">' + [['gram', 'قواعد'], ['conv', 'حوار'], ['story', 'قصة'], ['clip', 'مقطع']].map(x => '<button data-act="dtog" data-id="' + x[0] + '" class="' + (t[x[0]] ? 'on' : '') + '">' + x[1] + '</button>').join('') + '</div></div>';
+}
+function vDayAll() { return vDay() + vToday() + vStory(); }
+
+// ---------- القواعد: شرح بالمصري + أمثلة + تمرين من جمل التطبيق ----------
+const gIdx = () => window.GRAM || [];
+let gTried = false;
+function gLoad() {
+  if (window.GRAM) return Promise.resolve(true);
+  if (gTried) return Promise.resolve(false);
+  gTried = true;
+  return new Promise(res => { const s = document.createElement('script'); s.src = 'gram/index.js?v=1'; s.onload = () => res(true); s.onerror = () => res(false); document.head.appendChild(s); });
+}
+const gFind = id => gIdx().find(x => x.id === id);
+const gDone = id => (S.gram || {})[id];
+const gTopicCount = g => (g.t || []).reduce((a, id) => { const t = bFind(id); return a + (t ? t.c : 0); }, 0);
+const gTopicDoneN = g => (g.t || []).reduce((a, id) => a + bTopicDone(id), 0);
+function vGram() {
+  if (!window.GRAM) { gLoad().then(ok => { if (ok) render(); }); return '<div class="card"><div class="mut">بحمّل القواعد...</div></div>'; }
+  if (ui.gid) return vGramOne(ui.gid);
+  const all = gIdx(), dn = all.filter(g => gDone(g.id)).length;
+  const pc = all.length ? Math.round(dn * 100 / all.length) : 0;
+  const PHG = ['أساسيات', 'متوسط', 'متقدم'];
+  let h = '', ph = -1;
+  all.forEach((g, i) => {
+    if (g.ph !== ph) { ph = g.ph; h += '<div class="phase">' + PHG[ph] + '</div>'; }
+    const d1 = gDone(g.id), tot = gTopicCount(g), dnn = gTopicDoneN(g);
+    h += '<div class="pstep ' + (d1 ? 'done' : '') + '" data-act="gopen" data-id="' + g.id + '"><div class="pnum">' + (d1 ? '✓' : (i + 1)) + '</div><div class="pbody"><div class="pname">' + esc(g.n) + '</div><div class="pmeta">' + esc(g.d || '') + (tot ? ' · ' + dnn + '/' + tot + ' جملة للتمرين' : '') + '</div></div></div>';
+  });
+  return '<div class="card"><h2>القواعد</h2><div class="mut">كل قاعدة مشروحة بالمصري، بأمثلة من الحياة اليومية، ووراها جمل جاهزة في التطبيق تتمرن عليها. القواعد مربوطة بجمل موجودة عندك أصلاً، مش حاجة لوحدها.</div><div class="prog"><div style="width:' + pc + '%"></div></div><div class="mut">فهمت ' + dn + ' من ' + all.length + ' قاعدة (' + pc + '%)</div><button class="btn" data-act="gnext">' + (dn ? 'كمّل في القاعدة اللي بعدها' : 'ابدأ من أول قاعدة') + '</button></div>'
+    + '<div class="card"><h2>القواعد (' + all.length + ')</h2>' + (h || '<div class="mut">مفيش قواعد لسه.</div>') + '</div>';
+}
+function vGramOne(id) {
+  const g = gFind(id);
+  if (!g) { ui.gid = null; return vGram(); }
+  const d1 = gDone(id), tot = gTopicCount(g), dnn = gTopicDoneN(g);
+  const extra = (S.gx || {})[id] || [];
+  const blk = (b, i) => '<div class="card"><h2>' + esc(b.h) + '</h2><div class="ex">' + esc(b.x) + '</div>'
+    + (b.ex || []).map(x => '<div class="sent"><div class="ex">' + L(x[0]) + '</div><div class="ar">' + esc(x[1] || '') + '</div><button class="btn sec small sayb" data-act="say" data-t="' + esc(x[0]) + '">🔊 اسمع</button></div>').join('')
+    + (b.m && b.m.length ? '<div class="note"><b>غلطة شائعة:</b> <span dir="ltr">' + esc(b.m[0]) + '</span> ✕ → <span dir="ltr">' + esc(b.m[1]) + '</span> ✓' + (b.m[2] ? '<div class="mut">' + esc(b.m[2]) + '</div>' : '') + '</div>' : '')
+    + '</div>';
+  return '<div class="card"><div class="row2" style="display:flex;gap:8px"><button class="btn sec small" data-act="gback">→ كل القواعد</button></div><h2>' + esc(g.n) + '</h2><div class="mut">' + esc(g.d || '') + '</div>'
+    + '<button class="btn ' + (d1 ? 'sec' : '') + '" data-act="gdone" data-id="' + id + '">' + (d1 ? '✓ فهمتها' : 'علّم إني فهمت القاعدة') + '</button>'
+    + (tot ? '<button class="btn sec" data-act="gpractice" data-id="' + id + '">تمرين: ' + tot + ' جملة (' + dnn + ' خلصتهم)</button>' : '')
+    + (gkey() ? '<button class="btn sec" data-act="gmore" data-id="' + id + '">أمثلة تانية من جيمناي</button>' : '')
+    + '<div class="mut" id="gmsg"></div></div>'
+    + (g.r || []).map(blk).join('')
+    + (extra.length ? '<div class="card"><h2>أمثلة زيادة</h2>' + extra.map(x => '<div class="sent"><div class="ex">' + L(x.en) + '</div><div class="ar">' + esc(x.ar || '') + '</div></div>').join('') + '</div>' : '');
+}
+async function gMore(id) {
+  const g = gFind(id), el = document.getElementById('gmsg');
+  if (el) el.textContent = 'بجيب أمثلة...';
+  try {
+    const r = await gemini('Grammar lesson for an Egyptian Arabic learner: "' + g.n + '" (' + (g.d || '') + '). Write 3 short, natural, everyday American English example sentences that show this rule clearly. Daily life only (home, family, shopping, food, travel, health, friends). For each: "en" = the sentence, "ar" = its Egyptian Arabic meaning. Reply with JSON {"ex":[{"en":"","ar":""}]}', SYS);
+    const ex = (r.ex || []).filter(x => x && x.en);
+    if (!ex.length) throw new Error('EMPTY');
+    S.gx = S.gx || {}; S.gx[id] = ex; save(); render();
+  } catch (e) { if (el) el.textContent = aiErr(e); }
+}
+
+// ---------- تقدمي: نظرة واحدة على اللي بتتعلمه ----------
+const isDate = v => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
+const maxDate = o => { let m = ''; Object.keys(o || {}).forEach(k => { const v = o[k]; if (isDate(v) && v > m) m = v; }); return m; };
+function lastDid() {
+  const r = { conv: maxDate(S.conv), clip: maxDate(S.clipDone), gram: maxDate(S.gram), story: '', rev: '' };
+  Object.keys(S.days || {}).forEach(d => { const x = S.days[d]; if (!x || !x.did) return; if (x.did.story && d > r.story) r.story = d; const v = x.did.rev; if (v && ((v.ok || 0) + (v.hard || 0) + (v.no || 0)) > 0 && d > r.rev) r.rev = d; });
+  return r;
+}
+const daysAgo = d => { if (!d) return null; const t = new Date(today() + 'T00:00:00'), x = new Date(d + 'T00:00:00'); return Math.round((t - x) / 86400000); };
+function weekBars() {
+  const out = [];
+  for (let i = 6; i >= 0; i--) {
+    const d = addDays(-i), r = S.days[d] || {}, did = r.did || {};
+    const v = did.rev ? ((did.rev.ok || 0) + (did.rev.hard || 0) + (did.rev.no || 0)) : 0;
+    const n = (r.words || []).length + (r.sents || []).length;
+    const b = Object.keys(S.bank || {}).filter(k => S.bank[k] === d).length;
+    out.push({ d: d, n: n + b, rev: v, tot: n + b + v });
+  }
+  return out;
+}
+function weakItems() {
+  const A = rvAll(), out = [];
+  Object.keys(A).forEach(k => { const e = A[k]; if ((e.no || 0) > 0) out.push({ k: k, no: e.no, b: e.b || 0 }); });
+  out.sort((a, b) => (b.no - a.no) || (a.b - b.b));
+  return out.slice(0, 6);
+}
+function weakTopics() {
+  const out = [];
+  bIdx().forEach(t => { const d = bTopicDone(t.id); if (d > 0 && d < t.c) out.push({ id: t.id, n: t.n, d: d, c: t.c, pc: Math.round(d * 100 / t.c) }); });
+  out.sort((a, b) => a.pc - b.pc);
+  return out.slice(0, 5);
+}
+function vProg() {
+  const W = S.words.filter(w => !isPhr(w)).length, P = S.words.filter(isPhr).length, SN = S.sents.length;
+  const tot = bTotal(), dn = bDone(), pc = tot ? Math.round(dn * 100 / tot) : 0;
+  const rvs = rvStatLine();
+  const wb = weekBars(), mx = Math.max(1, ...wb.map(x => x.tot));
+  const bars = wb.map(x => '<div style="flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:4px"><div style="font-size:10px;color:var(--mut)">' + (x.tot || '') + '</div><div title="' + x.d + '" style="width:100%;max-width:34px;height:' + Math.max(4, Math.round(x.tot * 60 / mx)) + 'px;border-radius:6px;background:linear-gradient(180deg,var(--ac),var(--ac2));opacity:' + (x.tot ? 1 : .18) + '"></div><div style="font-size:10px;color:var(--mut)">' + x.d.slice(8) + '</div></div>').join('');
+  const L2 = lastDid();
+  const F = [['rev', 'المراجعة', L2.rev], ['conv', 'الحوارات', L2.conv], ['story', 'القصة', L2.story], ['clip', 'المقاطع', L2.clip], ['gram', 'القواعد', L2.gram]];
+  const missed = F.filter(x => { const a = daysAgo(x[2]); return a === null || a > 7; });
+  const wi = weakItems(), wt = weakTopics();
+  const gramLeft = gIdx().length ? gIdx().filter(g => !gDone(g.id)).length : -1;
+  let rec = 'ابدأ بخطة النهاردة: جديد، وبعده مراجعة.';
+  if (rvs.now > 20) rec = 'عندك ' + rvs.now + ' عنصر مستحق للمراجعة. ابدأ بيهم قبل أي جديد.';
+  else if (wi.length && wi[0].no >= 3) rec = 'في عناصر بتنساها كتير. راجعها الأول من تبويب المراجعة.';
+  else if (wt.length && wt[0].pc < 40) rec = 'موضوع «' + wt[0].n + '» لسه في أوله (' + wt[0].pc + '%). كمّل فيه شوية.';
+  else if (missed.length) rec = 'بقالك فترة معملتش: ' + missed.map(x => x[1]).join('، ') + '. جرّب واحدة النهاردة.';
+  else if (gramLeft > 0) rec = 'فاضل ' + gramLeft + ' قاعدة مشروحة لسه مفتحتهاش. واحدة كل يوم كفاية.';
+  return '<div class="card"><h2>تقدمي</h2><div class="stats"><div><b>' + W + '</b><small>كلمة</small></div><div><b>' + P + '</b><small>عبارة</small></div><div><b>' + SN + '</b><small>جملة في مكتبتك</small></div><div><b>' + streak() + '</b><small>يوم ورا بعض</small></div></div>'
+    + '<div class="mut" style="margin-top:10px">جمل التطبيق: ' + dn + ' من ' + tot + ' (' + pc + '%)</div><div class="prog"><div style="width:' + pc + '%"></div></div>'
+    + '<div class="mut">المراجعة: ' + rvs.all + ' عنصر · مستحق ' + rvs.now + ' · متقن ' + rvs.mast + '</div></div>'
+    + '<div class="card"><h2>آخر ٧ أيام</h2><div style="display:flex;gap:6px;align-items:flex-end;height:110px;margin-top:8px">' + bars + '</div><div class="mut">الطول = عدد الحاجات اللي اشتغلت عليها (جديد + مراجعة).</div></div>'
+    + '<div class="card"><h2>الأولوية دلوقتي</h2><div class="note">' + esc(rec) + '</div></div>'
+    + (wi.length ? '<div class="card"><h2>بتنساهم كتير</h2><div class="mut">أكتر حاجات قلت عليها «نسيتها». راجعهم من تبويب المراجعة.</div>' + wi.map(x => { const it = rvItem(x.k); const tx = !it ? '' : it.t === 'w' ? it.w.w : it.t === 's' ? it.s.t : it.t === 'b' ? it.en : it.g.n; return '<div class="pstep"><div class="pnum">' + x.no + '</div><div class="pbody"><div class="pname" dir="auto">' + (tx ? L(tx) : '—') + '</div><div class="pmeta">' + (RV_TN[(x.k || 'w')[0]] || '') + ' · قلت «نسيتها» ' + x.no + ' مرة</div></div></div>'; }).join('') + '</div>' : '')
+    + (wt.length ? '<div class="card"><h2>مواضيع محتاجة تركيز</h2>' + wt.map(x => '<div class="pstep" data-act="bt" data-id="' + x.id + '"><div class="pnum">' + x.pc + '%</div><div class="pbody"><div class="pname">' + esc(x.n) + '</div><div class="pmeta">' + x.d + ' من ' + x.c + ' جملة</div><div class="pbar"><div style="width:' + x.pc + '%"></div></div></div></div>').join('') + '</div>' : '')
+    + (missed.length ? '<div class="card"><h2>مش بتعمله</h2><div class="mut">حاجات في التطبيق بقالك أكتر من أسبوع ما استخدمتهاش:</div><div class="chipsx">' + missed.map(x => '<span>' + x[1] + (x[2] ? ' · آخر مرة ' + daysAgo(x[2]) + ' يوم' : ' · لسه ما جربتهاش') + '</span>').join('') + '</div></div>' : '')
+    + (gramLeft > 0 ? '<div class="card"><h2>القواعد</h2><div class="mut">فاضل ' + gramLeft + ' قاعدة من ' + gIdx().length + '.</div><button class="btn sec" data-act="gnext">افتح القاعدة اللي بعدها</button></div>' : '')
+    + vPlan();
+}
+
+// ---------- views ----------
+const TABS = [['day', 'النهاردة'], ['rev', 'مراجعة'], ['bank', 'جمل'], ['gram', 'قواعد'], ['conv', 'حوارات'], ['clips', 'مقاطع'], ['lib', 'مكتبة'], ['prog', 'تقدمي'], ['me', 'إعدادات']];
+function nav() { $('#tabs').innerHTML = TABS.map(([k, n]) => `<button data-tab="${k}" class="${S.tab === k ? 'on' : ''}">${n}</button>`).join(''); }
+function wordCard(w, full) {
+  return `<div class="wcard"><div class="wh"><div>${L(w.w)} <span class="kd">${KIND_AR[kindOf(w)]}</span>${kindOf(w) === 'word' ? ` <span class="mut">${esc(w.pos || '')}</span>` : ''}</div><div class="ar">${esc(w.ar || (w.enriched === false ? 'لسه من غير شرح' : ''))}</div></div>
+  ${full ? `<div class="wb">${(w.wsit || wSit(w.w)) ? `<div class="wsit">بتتقال فين: ${esc(w.wsit || wSit(w.w))}</div>` : ''}${(w.ex || []).filter(e => !(w.tx && Object.values(w.tx).indexOf(e) > -1)).map(e => `<div class="ex">${L(e)}</div>${exAr(w, e) ? `<div class="ar exar">${esc(exAr(w, e))}</div>${recBlock('', e)}` : ''}`).join('')}${w.ask ? `<div class="mut">إزاي تقولها:</div><div class="ex">${L(w.ask)}</div>` : ''}${w.work ? `<div class="note">💡 ${esc(w.work)}${w.reg ? ' (' + esc({ formal: 'رسمي', neutral: 'عادي', casual: 'غير رسمي', slang: 'عامية' }[w.reg] || w.reg) + ')' : ''}</div>` : ''}${(w.colloc || []).length ? `<div class="mut">بتيجي مع:</div><div class="chipsx">${w.colloc.map(c => `<span>${L(c)}</span>`).join('')}</div>` : ''}${w.tx ? `<div class="mut">إزاي بتتقال في كل حالة:</div><div class="txs">${[['الماضي', w.tx.pa], ['المضارع', w.tx.pr], ['المستقبل', w.tx.fu], ['سؤال', w.tx.qu], ['نفي', w.tx.ne], ['تعجب', w.tx.ex]].filter(x => x[1]).map(x => { const sv = (w.sx && w.sx[x[1]]) || exSit(x[1]); return `<div class="tx"><div class="txh"><span class="tt">${x[0]}</span>${sv ? `<span class="sit">${esc(sv)}</span>` : ''}</div><div class="ex">${L(x[1])}</div>${exAr(w, x[1]) ? `<div class="ar exar">${esc(exAr(w, x[1]))}</div>` : ''}${recBlock('', x[1])}</div>`; }).join('')}</div>` : ''}${((w.good || []).length || (w.bad || []).length) ? `<div class="mut">بتنفع مع مين:</div><div class="chipsx">${(w.good || []).map(c => `<span class="okc">✓ ${esc(c)}</span>`).join('')}${(w.bad || []).map(c => `<span class="noc">✕ ${esc(c)}</span>`).join('')}</div>` : ''}${recBlock('', w.w)}<button class="btn del small" data-act="delw" data-id="${w.id}">امسح</button></div>` : ''}</div>`;
+}
+function sentCard(s, del) {
+  return `<div class="sent"><div class="ex">${L(s.t)}</div><div class="ar">${esc(s.ar)}</div>${recBlock('', s.t)}${del ? `<button class="btn del small" data-act="dels" data-id="${s.id}">امسح</button>` : ''}</div>`;
+}
+function vToday() {
+  const tw = todayWords(), ts = todaySents(), dn = due().length;
+  const twW = tw.filter(w => !isPhr(w)), twP = tw.filter(isPhr);
+  const f = ui.fresh;
+  const dT = S.days[today()] || {};
+  const curTh = themeOk(themeById(dT.theme)) ? themeById(dT.theme) : dayTheme();
+  const TL = themeList();
+  const thRow = TL.length ? `<div class="mut">موضوع النهاردة: <b>${esc(curTh ? curTh.n : '')}</b>${dT.theme ? ' · انت اللي اخترته' : ' · بيتغير لوحده كل يوم'}</div><div class="seg thseg"><button data-act="th" data-id="" class="${dT.theme ? '' : 'on'}">تلقائي</button>${TL.map(t => `<button data-act="th" data-id="${t.id}" class="${dT.theme === t.id ? 'on' : ''}">${esc(t.n)}</button>`).join('')}</div>` : '';
+  return `<div class="card"><h2>النهاردة</h2><div class="stats"><div><b>${S.words.filter(w => !isPhr(w)).length}</b><small>كلمة</small></div><div><b>${S.words.filter(isPhr).length}</b><small>عبارة</small></div><div><b>${S.sents.length}</b><small>جملة</small></div><div><b>${dn}</b><small>للمراجعة</small></div><div><b>${streak()}</b><small>يوم ورا بعض</small></div></div></div>
+  <div class="card"><h2>كلمات وعبارات وجمل اليوم</h2><div class="mut">كل يوم بالظبط: 5 كلمات + 5 عبارات (phrasal verbs وتعبيرات) + 5 جمل = 15 عنصر جديد، وكل يوم موضوع واحد من مواضيع الحياة اليومية. بيتغيروا كل يوم، ومش هيكرر اللي عندك في المكتبة، ومش محتاج أي مفتاح.</div>${thRow}<button class="btn" data-act="gen" ${ui.busy ? 'disabled' : ''}>${ui.busy === 'gen' ? 'بجهز...' : 'هات كلمات وجمل النهاردة'}</button><div class="note" id="genMsg" ${ui.msg ? '' : 'hidden'}>${esc(ui.msg)}</div>
+  ${f ? `<div class="note ok">✓ اتحفظ في المكتبة: ${f.w} كلمة، ${f.p} عبارة، ${f.s} جملة.<div class="row2"><button class="btn sec small" data-act="tolib" data-id="all">افتح المكتبة</button></div></div>` : ''}</div>
+  ${twW.length ? `<div class="card"><h2>كلمات اليوم (${twW.length})</h2><div class="mut">✓ محفوظة في المكتبة › كلمات</div>${twW.map(w => `<div class="it" data-act="open" data-id="${w.id}">${ui.open === w.id ? wordCard(w, true) : wordCard(w, false)}</div>`).join('')}</div>` : ''}
+  ${twP.length ? `<div class="card"><h2>عبارات اليوم (${twP.length})</h2><div class="mut">✓ محفوظة في المكتبة › عبارات و phrasal verbs</div>${twP.map(w => `<div class="it" data-act="open" data-id="${w.id}">${ui.open === w.id ? wordCard(w, true) : wordCard(w, false)}</div>`).join('')}</div>` : ''}
+  ${ts.length ? `<div class="card"><h2>جمل اليوم (${ts.length})</h2><div class="mut">✓ محفوظة في المكتبة › جمل</div>${ts.map(s => sentCard(s, false)).join('')}<button class="btn sec small" data-act="tolib" data-id="sents">شوف كل الجمل في المكتبة</button></div>` : ''}
+  <div class="card"><h2>ضيف كلمة أو عبارة أو جملة</h2><form id="addForm"><input name="w" placeholder="كلمة أو عبارة أو جملة بالإنجليزي" dir="ltr" autocomplete="off"><button class="btn sec">ضيف وهات الشرح</button></form><div class="mut" id="addMsg"></div></div>`;
+}
+function vLib() {
+  const q = ui.filter.toLowerCase(), m = x => !q || x.toLowerCase().includes(q);
+  const W = S.words.filter(w => !isPhr(w) && m(w.w + ' ' + (w.ar || ''))).slice().reverse();
+  const P = S.words.filter(w => isPhr(w) && m(w.w + ' ' + (w.ar || ''))).slice().reverse();
+  const T = S.sents.filter(s => m(s.t + ' ' + (s.ar || ''))).slice().reverse();
+  const raw = S.words.filter(w => !w.ar).length;
+  const cnt = { all: S.words.length + S.sents.length, words: S.words.filter(w => !isPhr(w)).length, phr: S.words.filter(isPhr).length, sents: S.sents.length };
+  const lt = ui.lt || 'all';
+  const wl = l => l.length ? l.map(w => `<div class="it" data-act="open" data-id="${w.id}">${ui.open === w.id ? wordCard(w, true) : wordCard(w, false)}${w.added === today() ? '<span class="nw">جديد النهاردة</span>' : ''}</div>`).join('') : '<div class="mut">مفيش حاجة هنا لسه.</div>';
+  return `<div class="card"><h2>المكتبة</h2><div class="seg" id="ltSeg">${[['all', 'الكل'], ['words', 'كلمات'], ['phr', 'عبارات'], ['sents', 'جمل']].map(([k, n]) => `<button data-act="lt" data-id="${k}" class="${lt === k ? 'on' : ''}">${n}<small>${cnt[k]}</small></button>`).join('')}</div><input id="q" placeholder="دور في المكتبة" value="${esc(ui.filter)}">${raw ? `<div class="note">${raw} عنصر من غير شرح. <button class="btn small" data-act="enrich">اشرحهم</button><div id="enMsg" class="mut"></div></div>` : ''}</div>
+  ${lt === 'all' || lt === 'words' ? `<div class="card" id="lw"><h2>الكلمات (${W.length})</h2>${wl(W)}</div>` : ''}
+  ${lt === 'all' || lt === 'phr' ? `<div class="card" id="lp"><h2>العبارات و Phrasal verbs (${P.length})</h2>${wl(P)}</div>` : ''}
+  ${lt === 'all' || lt === 'sents' ? `<div class="card" id="ls"><h2>الجمل (${T.length})</h2>${T.length ? T.map(s => sentCard(s, true) + (s.added === today() ? '<span class="nw">جديد النهاردة</span>' : '')).join('') : '<div class="mut">مفيش جمل لسه. جمل اليوم بتتحفظ هنا تلقائي.</div>'}</div>` : ''}`;
+}
+function vStory() {
+  const tw = todayWords().length;
+  const st = ui.story;
+  return `<div class="card"><h2>قصة من كلماتك</h2><div class="seg" id="srcSeg">${[['today', 'كلمات النهاردة', tw], ['recent', 'آخر 15 كلمة', Math.min(15, S.words.length)], ['all', 'المكتبة كلها', S.words.length]].map(([k, n, c]) => `<button data-src="${k}" class="${(ui.src || 'today') === k ? 'on' : ''}">${n}<small>${c}</small></button>`).join('')}</div>
+  <button class="btn" data-act="story" ${ui.busy ? 'disabled' : ''}>${ui.busy === 'story' ? 'بكتب القصة...' : 'اكتب قصة'}</button><div class="note" id="stMsg" ${ui.msg && ui.msgFor === 'story' ? '' : 'hidden'}>${esc(ui.msgFor === 'story' ? ui.msg : '')}</div></div>
+  ${st ? `<div class="card"><h2>${L(st.title || 'Story')}</h2><div class="mut">القصة ${st.segs.length} أجزاء. لكل جزء: اسمعه كله، وبعدين سجل نفسك وانت بتقلده (شادو). تحت كل جزء الجمل بالمعنى.</div></div>${st.segs.map((g, k) => { const txt = g.s.map(x => x.t).join(' '); return `<div class="card"><h2>الجزء ${k + 1} من ${st.segs.length}</h2><div class="ex st" dir="ltr">${hl(txt, st.used)}</div>${recBlock('', txt)}<details><summary class="mut">المعنى بالمصري</summary>${g.s.map(x => `<div class="sent"><div class="ex st">${hl(x.t, st.used)}</div><div class="ar">${esc(x.ar || '')}</div></div>`).join('')}</details></div>`; }).join('')}` : ''}`;
+}
+function hl(t, used) {
+  let h = esc(t); (used || []).forEach(u => { const re = new RegExp('\\b(' + String(u).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')', 'ig'); h = h.replace(re, '<b>$1</b>'); }); return `<bdi dir="ltr" class="en">${h}</bdi>`;
+}
+function vMe() {
+  const weak = Object.entries(S.weak).sort((a, b) => b[1].n - a[1].n).slice(0, 8);
+  return `<div class="card"><h2>مفتاح Gemini</h2><div class="mut">للكلمات والقصص والصوت. محفوظ على موبايلك بس. اكتبه هنا في التطبيق، مش في الشات.</div>
+  <form id="gForm"><input name="k" type="password" placeholder="${gkey() ? '✓ محفوظ' : 'الصق المفتاح'}" autocomplete="off" dir="ltr"><button class="btn">${gkey() ? 'غيّر المفتاح' : 'احفظ'}</button></form><div class="row2">${gkey() ? '<button class="btn sec small" id="gTest">جرب المفتاح</button><button class="btn del" id="gDel">امسح</button>' : ''}</div><div class="mut" id="gMsg"></div></div>
+  <div class="card"><h2>مفتاح Azure (اختياري)</h2><div class="mut">تقييم النطق بيشتغل بمفتاح Gemini لوحده. لو عندك Azure Speech حطه هنا وهيدي درجات تفصيلية. المفتاح والمنطقة (زي westeurope). محفوظين على موبايلك بس.</div>
+  <form id="aForm"><input name="r" placeholder="المنطقة مثلا westeurope" value="${esc(aregion())}" dir="ltr" autocomplete="off"><input name="k" type="password" placeholder="${akey() ? '✓ محفوظ' : 'الصق مفتاح Azure'}" autocomplete="off" dir="ltr" style="margin-top:8px"><button class="btn">احفظ</button></form><div class="row2">${akey() ? '<button class="btn sec small" id="aTest">جرب Azure</button><button class="btn del" id="aDel">امسح</button>' : ''}</div><div class="mut" id="aMsg"></div></div>
+  <div class="card"><h2>استيراد كلماتك القديمة</h2><div class="mut">الصق كلمات أو جمل، واحدة في كل سطر. هتضاف للمكتبة وتقدر تشرحها بعدين من تبويب المكتبة. لو الجملة فيها أكتر من 3 كلمات بتتحسب جملة.</div><textarea id="imp" rows="6" dir="ltr" placeholder="reliable&#10;I understand your frustration"></textarea><button class="btn sec" id="impBtn">استورد</button><div class="mut" id="impMsg"></div></div>
+  ${weak.length ? `<div class="card"><h2>الأصوات اللي بتغلط فيها</h2><div class="mut">من تسجيلاتك، الأكتر تكرارا:</div><div class="chipsx">${weak.map(([p, x]) => `<span>${L(p)} × ${x.n}</span>`).join('')}</div></div>` : ''}
+  <div class="card"><h2>نسخة احتياطية</h2><div class="row2"><button class="btn sec small" id="bk">حمّل نسخة</button><label class="btn sec small" style="text-align:center">استرجع<input type="file" id="rs" accept=".json" hidden></label></div><div class="mut">خد نسخة كل فترة واحفظها في Google Drive.</div></div>`;
+}
+
+// ---------- sentence bank (static, bundled, loaded per topic) ----------
+const LV = ['سهل', 'متوسط', 'متقدم', 'صعب'];
+window.BANKD = window.BANKD || {};
+const bIdx = () => window.BANKIDX || [];
+const bTotal = () => bIdx().reduce((a, t) => a + t.c, 0);
+const bDone = () => Object.keys(S.bank || {}).length;
+const bTopicDone = id => Object.keys(S.bank || {}).filter(k => k.startsWith(id + '-')).length;
+const bTried = new Set();
+function bLoad(ids) {
+  ids.forEach(i => bTried.add(i));
+  return Promise.all(ids.filter(id => !window.BANKD[id]).map(id => new Promise(res => { const s = document.createElement('script'); const tp = bIdx().find(t => t.id === id); s.src = 'sents/' + id + '.js?v=' + (tp ? tp.c : 0); s.onload = s.onerror = () => res(); document.head.appendChild(s); })));
+}
+function bItems(id) { return (window.BANKD[id] || []).map((x, i) => ({ id: id + '-' + (i + 1), tp: id, en: x[0], ar: x[1], lv: x[2] || 0 })); }
+const bCurIds = () => (ui.set && ui.set.length ? ui.set : (ui.bt === 'all' ? bIdx().map(t => t.id) : [ui.bt]));
+async function bShow() { const ids = bCurIds(); if (ids.some(i => !window.BANKD[i])) { ui.bload = true; render(); await bLoad(ids); ui.bload = false; } render(); }
+function vBank() {
+  const tot = bTotal(), dn = bDone(), pc = tot ? Math.round(dn * 100 / tot) : 0, done = id => S.bank && S.bank[id];
+  const ids = bCurIds();
+  let list = []; ids.forEach(i => { list = list.concat(bItems(i)); });
+  list = list.filter(x => (ui.bl === 'all' || x.lv === +ui.bl) && (!ui.bn || !done(x.id)));
+  const total = list.length; list = list.slice(0, 60);
+  const opt = t => `<option value="${t.id}" ${ui.bt === t.id ? 'selected' : ''}>${t.n} (${bTopicDone(t.id)}/${t.c})</option>`;
+  const tb = t => `<button data-act="bt" data-id="${t.id}" class="${ui.bt === t.id ? 'on' : ''}">${t.n}<small>${bTopicDone(t.id)}/${t.c}</small></button>`;
+  const life = bIdx().filter(t => !t.g), gram = bIdx().filter(t => t.g === 1), dlg = bIdx().filter(t => t.g === 2);
+  return (ui.set && ui.set.length ? `<div class="card" style="border-color:#2dd4a755"><h2>${esc(ui.sname || 'خطوة')}</h2><div class="mut">${ui.set.length} موضوع · ${total} جملة في الخطوة. علّم على اللي حفظته، والخطة هتتقدم لوحدها.</div><div class="row2"><button class="btn sec small" data-act="pback">→ الخطة</button><button class="btn sec small" data-act="pall">كل المواضيع</button></div></div>` : '') + `<div class="card"><h2>${tot} جملة إنجليزي</h2><div class="mut">جمل جاهزة جوه التطبيق، من غير مفتاح. كل موضوع بيتحمل لما تفتحه وبعدها بيشتغل أوفلاين. اسمعها، سجل صوتك، وعلّم اللي حفظتها.</div>
+  <div class="prog"><div style="width:${pc}%"></div></div><div class="mut">اتعلمت ${dn} من ${tot} (${pc}%)</div>
+  <div class="mut" style="margin-top:8px">الموضوع</div><select id="bsel" class="sel"><option value="all" ${ui.bt === 'all' ? 'selected' : ''}>كل المواضيع (${dn}/${tot})</option><optgroup label="حياة يومية (${life.length})">${life.map(opt).join('')}</optgroup><optgroup label="قواعد وتراكيب (${gram.length})">${gram.map(opt).join('')}</optgroup><optgroup label="حوارات قصيرة (${dlg.length})">${dlg.map(opt).join('')}</optgroup></select>
+  <div class="mut" style="margin-top:8px">المستوى</div><div class="seg">${[['all', 'الكل']].concat(LV.map((n, i) => [String(i), n])).map(([k, n]) => `<button data-act="bl" data-id="${k}" class="${String(ui.bl) === k ? 'on' : ''}">${n}</button>`).join('')}<button data-act="bn" class="${ui.bn ? 'on' : ''}">اللي لسه معلّمتهاش</button></div></div>
+  <div class="card"><h2>الجمل (${total})</h2>${ui.bload ? '<div class="mut">بحمّل الجمل...</div>' : list.length ? list.map(x => `<div class="bs ${done(x.id) ? 'dn' : ''}"><div class="bt">${L(x.en)}</div><div class="ar">${esc(x.ar)}</div><div class="mut">${LV[x.lv]}</div>${recBlock('', x.en)}<div class="row2"><button class="btn small ${done(x.id) ? '' : 'sec'}" data-act="bdone" data-id="${x.id}">${done(x.id) ? '✓ اتعلمتها' : 'علّم إني اتعلمتها'}</button><button class="btn sec small" data-act="bsave" data-id="${x.id}">＋ المكتبة</button></div></div>`).join('') + (total > 60 ? `<div class="mut">بيظهر أول 60. اختار مستوى أو فلتر تاني عشان تشوف الباقي.</div>` : '') : '<div class="mut">مفيش جمل بالاختيار ده.</div>'}</div>`;
+}
+// ---------- study plan (خطة) ----------
+const PH = ['المرحلة 1: الكلام اليومي الأساسي', 'المرحلة 2: توسّع في الحياة', 'المرحلة 3: القواعد والتراكيب'];
+const PLAN = [
+  { ph: 0, n: 'التحية والتعارف', d: 'تقول إزيك، تعرّف نفسك، وتبدأ كلام مع حد جديد.', ids: ['greet', 'd_meet'] },
+  { ph: 0, n: 'الوقت والأرقام والمواعيد', d: 'الساعة والتاريخ والأرقام، وتحدد ميعاد.', ids: ['time', 'g_num'] },
+  { ph: 0, n: 'الأكل والمطاعم والكافيه', d: 'تطلب أكل، تحجز ترابيزة، وتطلب في الكافيه.', ids: ['food', 'rest', 'd_cafe'] },
+  { ph: 0, n: 'الطبخ والسوق والأكل الصحي', d: 'تطبخ، تشتري خضار وفاكهة، وتاكل صحي.', ids: ['cook', 'market', 'food2', 'd_market'] },
+  { ph: 0, n: 'التسوق والفلوس والبنك', d: 'تشتري، ترجّع حاجة، وتتعامل مع البنك.', ids: ['shop', 'shop2', 'd_shop', 'bank', 'd_bank'] },
+  { ph: 0, n: 'البريد والمصالح والأوراق', d: 'تبعت طرد، وتخلّص ورقة حكومية.', ids: ['post', 'gov'] },
+  { ph: 0, n: 'المساعدة والشكر والاعتذار', d: 'أهم جمل عشان تكون مؤدب وتفهم اللي حواليك.', ids: ['help', 'apol'] },
+  { ph: 0, n: 'الاتجاهات والمواصلات', d: 'تسأل عن مكان، تركب تاكسي، وتسوق عربية.', ids: ['dir', 'drive', 'd_taxi'] },
+  { ph: 0, n: 'السفر والمطار والفندق', d: 'تحجز وتسافر وتتعامل في المطار والفندق.', ids: ['travel', 'air', 'd_hotel'] },
+  { ph: 0, n: 'الصحة والدكتور والصيدلية', d: 'تقول إيه للدكتور والصيدلي.', ids: ['health', 'pharm', 'd_doc'] },
+  { ph: 0, n: 'الطوارئ والنوم والراحة', d: 'تتصرف في مشكلة، وتحكي عن التعب والنوم.', ids: ['emerg', 'sleep'] },
+  { ph: 1, n: 'البيت والعيلة والعلاقات', d: 'كلام البيت والعيلة والجواز والتنضيف والغسيل.', ids: ['home', 'home2', 'laundry', 'love'] },
+  { ph: 1, n: 'الجيران والمدينة والإيجار', d: 'الجيران، المدينة، والإيجار وصاحب البيت.', ids: ['city', 'rent', 'd_landlord'] },
+  { ph: 1, n: 'المشاعر والأصحاب والوصف', d: 'توصف إحساسك وشخصيتك وتخرج مع صحابك.', ids: ['feel', 'friends', 'body'] },
+  { ph: 1, n: 'الرأي والكلام العام', d: 'تقول رأيك، توافق وتختلف، وتتكلم في أي حاجة.', ids: ['opin', 'talk'] },
+  { ph: 1, n: 'الشغل والمهن والمقابلة', d: 'الشغل والمهن ومقابلة الشغل.', ids: ['job', 'interview', 'd_work'] },
+  { ph: 1, n: 'الدراسة والجامعة', d: 'المدرسة والدراسة والجامعة.', ids: ['school', 'edu2'] },
+  { ph: 1, n: 'الموبايل والنت', d: 'الموبايل والإنترنت والأجهزة والمكالمات.', ids: ['phone', 'tech', 'd_phone'] },
+  { ph: 1, n: 'الهوايات والرياضة والأفلام', d: 'وقت الفراغ، الرياضة، والأفلام والمزيكا.', ids: ['hobby', 'sport', 'movie'] },
+  { ph: 1, n: 'الجو والطبيعة والعلوم', d: 'الجو، الحيوانات والطبيعة، والعلوم.', ids: ['weather', 'nature', 'sci'] },
+  { ph: 1, n: 'الأخبار والتاريخ والقانون والهدوم', d: 'الأخبار والمجتمع، التاريخ، الأوراق القانونية، واللبس.', ids: ['news', 'hist', 'law', 'clothes'] },
+  { ph: 1, n: 'الماضي والخطط', d: 'تحكي عن اللي فات وتخطط للي جاي.', ids: ['past', 'plan'] },
+  { ph: 2, n: 'قواعد 1: الأزمنة الأساسية', d: 'المضارع والماضي والمستقبل.', ids: ['g_pres', 'g_past', 'g_fut'] },
+  { ph: 2, n: 'قواعد 2: أدوات التعريف والكميات', d: 'a/an/the، والكميات، و both/either/neither.', ids: ['g_art', 'g_count', 'g_either'] },
+  { ph: 2, n: 'قواعد 3: used to والظروف', d: 'كنت بتعمل إيه زمان، وتكرار الحدث.', ids: ['g_used', 'g_adv'] },
+  { ph: 2, n: 'قواعد 4: الأفعال المساعدة والشرط', d: 'can و must و should، و if.', ids: ['g_modal', 'g_cond'] },
+  { ph: 2, n: 'قواعد 5: الطلب المؤدب و so/such', d: 'الطلب بأدب، و so / such / too / enough.', ids: ['g_form', 'g_sosuch'] },
+  { ph: 2, n: 'قواعد 6: الحاضر التام والمجهول', d: 'have done، و it was done.', ids: ['g_perf', 'g_pass'] },
+  { ph: 2, n: 'قواعد 7: المقارنة والصفات وحروف الجر', d: 'المقارنة، صفات ed/ing، وحروف الجر.', ids: ['g_comp', 'g_adj', 'g_prep', 'g_prep2'] },
+  { ph: 2, n: 'قواعد 8: الأسئلة والموصول', d: 'الأسئلة وذيل السؤال، والجمل الموصولة.', ids: ['g_ques', 'g_rel', 'g_rel2'] },
+  { ph: 2, n: 'قواعد 9: الكلام المنقول', d: 'تنقل كلام حد تاني، والأسئلة غير المباشرة.', ids: ['g_rep', 'g_rq'] },
+  { ph: 2, n: 'قواعد 10: الربط و ing والغرض', d: 'but / because / although، والفعل + ing، و so that.', ids: ['g_link', 'g_ger', 'g_purpose', 'g_timecl'] },
+  { ph: 2, n: 'قواعد 11: التمني والتخمين والسبب', d: 'I wish، والاستنتاج، و have/get/make/let.', ids: ['g_wish', 'g_ded', 'g_caus', 'g_part'] },
+  { ph: 2, n: 'قواعد 12: مقارنة الأزمنة والتأكيد', d: 'الفرق بين الأزمنة، والتراكيب المؤكدة.', ids: ['g_mix', 'g_inv'] },
+  { ph: 2, n: 'قواعد 13: الأفعال المركبة', d: 'phrasal verbs أساسية ومتقدمة.', ids: ['g_pv', 'g_pv2'] },
+  { ph: 2, n: 'قواعد 14: التعبيرات وكلام الناس', d: 'اصطلاحات، تلازمات لفظية، وكلام طبيعي.', ids: ['g_idiom', 'g_coll', 'g_disc'] }
+];
+const bFind = id => bIdx().find(t => t.id === id);
+function pInfo(i) { const s = PLAN[i]; let tot = 0, dn = 0, miss = 0; s.ids.forEach(id => { const t = bFind(id); if (!t) { miss++; return; } tot += t.c; dn += Math.min(bTopicDone(id), t.c); }); return { tot, dn, miss, pc: tot ? Math.round(dn * 100 / tot) : 0 }; }
+function pFront() { for (let i = 0; i < PLAN.length; i++) { const x = pInfo(i); if (x.tot && x.dn < x.tot) return i; } return PLAN.length - 1; }
+function pOpen(i) { const s = PLAN[i]; if (!s) return; S.plan = S.plan || {}; S.plan.cur = i; S.plan.seen = 1; ui.set = s.ids.slice(); ui.sname = 'خطوة ' + (i + 1) + ' من ' + PLAN.length + ': ' + s.n; ui.bt = 'all'; ui.bl = 'all'; ui.bn = false; S.tab = 'bank'; save(); bShow(); window.scrollTo(0, 0); }
+function vPlan() {
+  S.plan = S.plan || {};
+  const cur = pFront(); if (S.plan.cur !== cur) { S.plan.cur = cur; save(); }
+  const tot = bTotal(), dn = bDone(), pc = tot ? Math.round(dn * 100 / tot) : 0;
+  const x = pInfo(cur), s = PLAN[cur];
+  const isDone = i => { const q = pInfo(i); return q.tot > 0 && q.dn >= q.tot; };
+  const cFor = i => cIdx().filter(x => x.s === i).sort((a, b) => a.lv - b.lv)[0];
+  let h = '', ph = -1;
+  for (let i = 0; i < PLAN.length; i++) {
+    if (PLAN[i].ph !== ph) { ph = PLAN[i].ph; h += '<div class="phase">' + PH[ph] + '</div>'; }
+    const q = pInfo(i), dn1 = isDone(i), now = i === cur;
+    h += '<div class="pstep ' + (dn1 ? 'done' : now ? 'now' : '') + '" data-act="pstep" data-id="' + i + '"><div class="pnum">' + (dn1 ? '✓' : i + 1) + '</div><div class="pbody"><div class="pname">' + esc(PLAN[i].n) + '</div><div class="pmeta">' + q.dn + '/' + q.tot + ' جملة' + (dn1 ? ' · خلصتها' : now ? ' · إنت هنا' : q.dn ? ' · بدأتها' : '') + (cFor(i) ? ' · فيه حوار' : '') + '</div><div class="pbar"><div style="width:' + q.pc + '%"></div></div></div></div>';
+  }
+  return '<div class="card"><h2>خطتك</h2><div class="mut">الخطة ترتيب مقترح للجمل: كل خطوة فيها مواضيع مترابطة. ذاكر جمل الخطوة، علّم على اللي حفظته، ولما تخلصها الخطة توديك للي بعدها لوحدها.</div>'
+    + '<div class="prog"><div style="width:' + pc + '%"></div></div><div class="mut">اتعلمت ' + dn + ' من ' + tot + ' جملة (' + pc + '%)</div>'
+    + '<div class="mut" style="margin-top:10px">إنت دلوقتي في الخطوة ' + (cur + 1) + ' من ' + PLAN.length + ': <b>' + esc(s.n) + '</b></div>'
+    + '<div class="mut">' + esc(s.d) + '</div>'
+    + '<div class="mut">فاضل في الخطوة دي ' + Math.max(0, x.tot - x.dn) + ' جملة.</div>'
+    + '<button class="btn" data-act="pstep" data-id="' + cur + '">' + (dn ? 'كمّل من هنا' : 'ابدأ من هنا') + ' ←</button>'
+    + (cFor(cur) ? '<button class="btn sec" data-act="cvopen" data-id="' + cFor(cur).id + '">حوار الخطوة: ' + esc(cFor(cur).n) + '</button>' : '')
+    + (cur + 1 < PLAN.length ? '<button class="btn sec" data-act="pnext">الخطوة اللي بعدها</button>' : '')
+    + '<div class="mut" style="margin-top:8px">الخطة اقتراح مش إلزام. تقدر تفتح أي موضوع من تبويب «جمل» في أي وقت، وتقدمك محفوظ على موبايلك.</div></div>'
+    + '<div class="card"><h2>الخطوات (' + PLAN.length + ')</h2>' + h + '</div>';
+}
+
+// ---------- conversations (حوارات) ----------
+const cIdx = () => window.CONVIDX || [];
+const cTried = new Set();
+const cDone = id => (S.conv || {})[id];
+function cLoad(id) {
+  if ((window.CONVD || {})[id]) return Promise.resolve(true);
+  if (cTried.has(id)) return Promise.resolve(false);
+  cTried.add(id);
+  return new Promise(res => { const s = document.createElement('script'); s.src = 'conv/' + id + '.js'; s.onload = () => res(!!(window.CONVD || {})[id]); s.onerror = () => res(false); document.head.appendChild(s); });
+}
+function cOpen(id) { S.tab = 'conv'; ui.cv = id; save(); cLoad(id).then(render); render(); window.scrollTo(0, 0); }
+function vConvOne(id) {
+  const list = cIdx(), it = list.find(x => x.id === id), d = (window.CONVD || {})[id];
+  if (!d) { cLoad(id).then(ok => { if (ok) render(); }); return '<div class="card"><div class="mut">بحمّل الحوار...</div></div>'; }
+  const done = cDone(id), st = it && PLAN[it.s] ? PLAN[it.s].n : '';
+  const turns = d.t.map(x => '<div class="turn ' + (x[0] === 'A' ? 'a' : 'b') + '"><div class="spk">' + esc(x[0] === 'A' ? d.a : d.b) + '</div><div class="en">' + L(x[1]) + '</div><div class="ar">' + esc(x[2]) + '</div><button class="btn sec small sayb" data-act="say" data-t="' + esc(x[1]) + '">🔊 اسمع</button></div>').join('');
+  return '<div class="card"><div class="row2"><button class="btn sec small" data-act="cvback">→ كل الحوارات</button></div><h2>' + esc(d.n) + '</h2><div class="mut">' + (st ? 'خطوة: ' + esc(st) + ' · ' : '') + LV[d.lv] + ' · ' + d.t.length + ' تبادل بين ' + esc(d.a) + ' و' + esc(d.b) + '</div><div class="mut">دوس على «اسمع» تسمع الجملة. اقروا الحوار مع بعض أو مع نفسك بصوت عالي.</div><button class="btn ' + (done ? 'sec' : '') + '" data-act="cvdone" data-id="' + id + '">' + (done ? '✓ خلصت الحوار ده' : 'علّم إني خلصت الحوار') + '</button></div><div class="card ctw">' + turns + '</div>';
+}
+function vConv() {
+  if (ui.cv) return vConvOne(ui.cv);
+  const all = cIdx(), list = all.filter(x => ui.cvl === 'all' || x.lv === +ui.cvl);
+  const doneN = all.filter(x => cDone(x.id)).length;
+  const pc = all.length ? Math.round(doneN * 100 / all.length) : 0;
+  const rows = list.map(x => {
+    const st = PLAN[x.s] ? 'خطوة ' + (x.s + 1) + ': ' + PLAN[x.s].n : '';
+    const dn = cDone(x.id);
+    return '<div class="pstep ' + (dn ? 'done' : '') + '" data-act="cvopen" data-id="' + x.id + '"><div class="pnum">' + (dn ? '✓' : (x.s + 1)) + '</div><div class="pbody"><div class="pname">' + esc(x.n) + '</div><div class="pmeta">' + esc(st) + ' · ' + x.c + ' تبادل · ' + LV[x.lv] + '</div></div></div>';
+  }).join('');
+  return '<div class="card"><h2>حوارات كاملة</h2><div class="mut">حوار بين اتنين في كل موضوع: من أول «إزيك» لحد آخر الكلام. كل حوار مربوط بخطوة في الخطة، وبيتقّس من المبتدئ للمتقدم. اقروا بصوت عالي، واسمع أي جملة تحبها.</div><div class="prog"><div style="width:' + pc + '%"></div></div><div class="mut">خلصت ' + doneN + ' من ' + all.length + ' حوار</div></div><div class="card"><h2>الحوارات (' + list.length + ')</h2><div class="seg">' + [['all', 'الكل']].concat(LV.map((n, i) => [String(i), n])).map(([k, n]) => '<button data-act="cvl" data-id="' + k + '" class="' + (String(ui.cvl) === k ? 'on' : '') + '">' + n + '</button>').join('') + '</div>' + (rows || '<div class="mut">مفيش حوارات لسه.</div>') + '</div>';
+}
+
+// ---------- clips: مقاطع من أفلام ومسلسلات ----------
+const CLIPS = () => (window.CLIPS || []);
+const clMine = () => (S.clips = S.clips || []);
+const clAll = () => CLIPS().concat(clMine());
+const clFind = id => clAll().filter(c => c.id === id)[0];
+let ytPromise = null, ytP = null, ytTimer = null, ytVid = '', ytCurSeg = '', ytLastT = 0;
+function vidOf(u) { const m = String(u || '').match(/(?:v=|youtu\.be\/|embed\/|shorts\/)([A-Za-z0-9_-]{11})/); return m ? m[1] : ''; }
+function ensureYT() {
+  if (window.YT && window.YT.Player) return Promise.resolve(true);
+  if (ytPromise) return ytPromise;
+  ytPromise = new Promise(res => {
+    const s = document.createElement('script'); s.src = 'https://www.youtube.com/iframe_api';
+    s.onload = () => { let n = 0; const t = setInterval(() => { n++; if (window.YT && window.YT.Player) { clearInterval(t); res(true); } else if (n > 40) { clearInterval(t); res(false); } }, 200); };
+    s.onerror = () => res(false);
+    document.head.appendChild(s);
+  });
+  return ytPromise;
+}
+function ytMount(vid) {
+  if (!vid) return;
+  ensureYT().then(ok => {
+    const box = document.getElementById('ytbox'); if (!box) return;
+    if (!ok) { box.innerHTML = '<div class="mut" style="padding:14px">مشغل يوتيوب مش فاتح دلوقتي. اتأكد من النت وجرب تاني.</div>'; return; }
+    let live = false;
+    try { live = !!(ytP && ytVid === vid && ytP.getIframe && document.body.contains(ytP.getIframe())); } catch (e) { live = false; }
+    if (live) return;
+    const keep = ytVid === vid ? ytLastT : 0;
+    if (ytP && ytP.destroy) { try { ytP.destroy(); } catch (e) {} }
+    ytP = null; box.innerHTML = '';
+    const inner = document.createElement('div'); inner.id = 'ytinner'; box.appendChild(inner);
+    ytVid = vid; ytLastT = keep;
+    ytP = new YT.Player('ytinner', { videoId: vid, playerVars: { playsinline: 1, rel: 0, origin: location.origin }, events: { onReady: ev => { try { if (keep > 1) ev.target.seekTo(keep, true); } catch (e) {} } } });
+  });
+}
+function ytNow() { try { return (ytP && ytP.getCurrentTime) ? ytP.getCurrentTime() : 0; } catch (e) { return 0; } }
+function ytPlay(a, b, segId) {
+  if (!ytP || !ytP.seekTo) return false;
+  ytCurSeg = segId || '';
+  try {
+    if (ytP.setPlaybackRate) { try { ytP.setPlaybackRate(S.clRate || 1); } catch (e) {} }
+    ytP.seekTo(a, true); ytP.playVideo(); clearInterval(ytTimer); ytLastT = a;
+    ytTimer = setInterval(() => { const t = ytNow(); ytLastT = t; if (t >= b) { clearInterval(ytTimer); try { ytP.pauseVideo(); } catch (e) {} clAfter(segId); } }, 250);
+    return true;
+  } catch (e) { return false; }
+}
+function clSeg(id) { const c = clFind(ui.cl); return ((c && c.segs) || []).filter(x => x.id === id)[0]; }
+function clAfter(segId) {
+  const c = clFind(ui.cl); if (!c) return;
+  const segs = c.segs || [], i = segs.map(x => x.id).indexOf(segId);
+  if (S.clLoop && i >= 0) { setTimeout(() => ytPlay(segs[i].a, segs[i].b, segId), 450); return; }
+  if (S.clAuto === false) return;
+  if (i >= 0 && i + 1 < segs.length) {
+    const nx = segs[i + 1];
+    setTimeout(() => {
+      const el = document.getElementById('seg-' + nx.id);
+      if (el) { el.scrollIntoView({ block: 'center' }); el.classList.add('hl'); setTimeout(() => el.classList.remove('hl'), 1600); }
+      ytPlay(nx.a, nx.b, nx.id);
+    }, 600);
+  }
+}
+function tsec(s) { const n = Math.max(0, Math.round(s)); return Math.floor(n / 60) + ':' + ('0' + (n % 60)).slice(-2); }
+const ONES = ['', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen'];
+const TENS = { '2': 'twenty', '3': 'thirty', '4': 'forty', '5': 'fifty', '6': 'sixty', '7': 'seventy', '8': 'eighty', '9': 'ninety' };
+function numWords(w) { const n = +w; if (!isFinite(n) || n < 0 || n > 99) return w; if (n < 20) return ONES[n]; const t = Math.floor(n / 10), o = n % 10; return TENS[String(t)] + (o ? ' ' + ONES[o] : ''); }
+function clNorm(s) {
+  let x = String(s || '').toLowerCase().replace(/[\u2018\u2019]/g, "'");
+  x = x.replace(/\bi'm\b/g, 'i am').replace(/\bcan't\b/g, 'can not').replace(/\bdon't\b/g, 'do not').replace(/\bdidn't\b/g, 'did not').replace(/\bwon't\b/g, 'will not').replace(/\bit's\b/g, 'it is').replace(/\bthat's\b/g, 'that is').replace(/\bwhat's\b/g, 'what is').replace(/\bi've\b/g, 'i have').replace(/\bi'll\b/g, 'i will').replace(/\byou're\b/g, 'you are').replace(/\bwe're\b/g, 'we are').replace(/\bthey're\b/g, 'they are').replace(/\bhe's\b/g, 'he is').replace(/\bshe's\b/g, 'she is').replace(/\bisn't\b/g, 'is not').replace(/\baren't\b/g, 'are not').replace(/\bwasn't\b/g, 'was not');
+  x = x.replace(/\b(\d{1,2})\b/g, numWords);
+  return x.replace(/[^a-z0-9' ]+/g, ' ').replace(/\s+/g, ' ').trim();
+}
+function clWords(s) { return clNorm(s).split(' ').filter(Boolean); }
+function clScore(target, heard) {
+  const T = clWords(target), H = clWords(heard);
+  const n = T.length, m = H.length;
+  const dp = []; for (let i = 0; i <= n; i++) dp.push(new Array(m + 1).fill(0));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) dp[i][j] = T[i] === H[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+  let i = 0, j = 0; const hit = new Array(n).fill(false);
+  while (i < n && j < m) { if (T[i] === H[j]) { hit[i] = true; i++; j++; } else if (dp[i + 1][j] >= dp[i][j + 1]) i++; else j++; }
+  const ok = hit.filter(Boolean).length;
+  const pct = Math.round(ok * 100 / Math.max(1, n));
+  return { pct: pct, hit: hit, T: T, missing: T.filter((w, k) => !hit[k]) };
+}
+function clVerdict(p) { return p >= 90 ? ['good', 'زي الفيلم تقريبا'] : p >= 72 ? ['good', 'قريب أوي'] : p >= 45 ? ['mid', 'محتاج شغل'] : ['bad', 'لسه بعيد']; }
+function clResultHTML(target, heard) {
+  const r = clScore(target, heard), v = clVerdict(r.pct);
+  const words = r.T.map((w, k) => r.hit[k] ? '<span class="okw">' + esc(w) + '</span>' : '<span class="missw">' + esc(w) + '</span>').join(' ');
+  return '<div class="assess"><div class="scores"><div class="sc ' + v[0] + '" style="grid-column:1/-1"><b style="font-size:20px">' + v[1] + ' · ' + r.pct + '%</b><small>مقارنة كلامك بالجملة، مش درجة رسمية</small></div></div>' +
+    '<div class="note"><b>اللي سمعته منك:</b><br><span dir="ltr">' + esc(heard || '—') + '</span></div>' +
+    '<div class="note"><b>الكلمات:</b><br><span dir="ltr">' + words + '</span><div class="mut">الأحمر = مش ظهر في كلامك</div></div>' +
+    (r.missing.length ? '<div class="mut">جرّب تاني وركّز على: <span dir="ltr">' + esc(r.missing.slice(0, 6).join(' · ')) + '</span></div>' : '') + '</div>';
+}
+function clMicSupported() { return !!(window.SpeechRecognition || window.webkitSpeechRecognition); }
+function clListen() {
+  return new Promise((res, rej) => {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) return rej(new Error('NOSR'));
+    const r = new SR(); r.lang = 'en-US'; r.interimResults = false; r.maxAlternatives = 1; r.continuous = false;
+    let done = false;
+    r.onresult = e => { done = true; try { res(e.results[0][0].transcript); } catch (x) { rej(new Error('SRRES')); } };
+    r.onerror = e => { if (!done) { done = true; rej(new Error('SR:' + ((e && e.error) || 'error'))); } };
+    r.onend = () => { if (!done) { done = true; rej(new Error('SREND')); } };
+    try { r.start(); } catch (x) { rej(new Error('SRSTART')); }
+  });
+}
+function clErr(e) {
+  const m = String((e && e.message) || '');
+  if (m === 'NOSR') return 'المتصفح ده مش بيدعم التعرف على الكلام. استخدم «قيّم بالذكاء الاصطناعي» تحت، أو جرب كروم.';
+  if (m === 'SRSTART') return 'الميكروفون مش راضي يفتح. دوس تاني، ولو كرر اسمح للميكروفون من إعدادات الموقع.';
+  if (m.indexOf('SR:not-allowed') === 0 || m.indexOf('SR:service-not-allowed') === 0) return 'إذن الميكروفون مقفول. اسمح له من إعدادات الموقع في كروم.';
+  if (m.indexOf('SR:no-speech') === 0) return 'مسمعتش كلام. قرّب من الميكروفون واتكلم بوضوح.';
+  if (m.indexOf('SR:network') === 0) return 'التعرف على الكلام محتاج نت ومش لاقيه.';
+  if (m.indexOf('SR:') === 0) return 'التعرف على الكلام وقف (' + m.slice(3) + '). جرب تاني.';
+  return 'حصلت مشكلة. جرب تاني.';
+}
+function txInner(c) {
+  if (ui.txbusy) return '<div class="mut">بحوّل الفيديو... ممكن ياخد من ٢٠ لـ ٦٠ ثانية. سيب الشاشة مفتوحة.</div>';
+  const tx = ui.tx && ui.tx.vid === c.vid ? ui.tx : null;
+  if (!tx) return '<button class="btn" data-act="cltx">🎬 جرّب التحويل</button><div class="mut">هيقرا الفيديو كله ويجيب كل الكلام مقسّم جمل، والتوقيت مع كل جملة.</div>';
+  if (tx.err) return '<button class="btn" data-act="cltx">🔄 جرّب تاني</button><div class="note" style="margin-top:10px">' + esc(tx.err) + '</div>' + (/^(BAD:|CUT:|HTTP|REF:)/.test(tx.raw || '') ? '<div class="mut">الرد الأصلي: <span dir="ltr">' + esc(tx.raw.slice(0, 220)) + '</span></div>' : '');
+  const segs = tx.segs || [];
+  const dur = segs.length ? segs[segs.length - 1].b : 0;
+  const list = segs.slice(0, 8).map((s, i) => '<div class="pstep" data-act="cltxplay" data-id="' + i + '"><div class="pnum">▶</div><div class="pbody"><div class="pname" dir="ltr">' + hlStress(s.en, s.stress) + '</div>' + phHTML(s, 0) + sayHTML(s, 0) + sayNote(s) + '<div class="pmeta">' + tsec(s.a) + ' → ' + tsec(s.b) + '</div></div></div>').join('');
+  return '<div class="note"><b>وصل ' + segs.length + ' جملة</b> · آخر جملة بتخلص عند ' + tsec(dur) + ' · الموديل: <span dir="ltr">' + esc(tx.model || '') + '</span>' + (tx.capped ? ' · أول ٥ دقايق بس' : '') + '</div>' +
+    '<div class="mut">دوس على أي جملة تسمعها من الفيديو. لو بدايتها جاية قبل أو بعد الصوت، التوقيت محتاج ظبط صغير (في أزرار ±1ث بعد ما تحفظ).</div>' + list +
+    (segs.length > 8 ? '<div class="mut">...و' + (segs.length - 8) + ' جملة كمان.</div>' : '') +
+    '<button class="btn" data-act="cltxsave">💾 احفظ الـ' + segs.length + ' جملة في المقطع</button>';
+}
+function vClips() {
+  if (ui.cl) return vClipOne(ui.cl);
+  const all = clAll();
+  const rows = all.map(c => {
+    const segs = c.segs || [];
+    const dn = segs.filter(s => (S.clipDone || {})[s.id]).length;
+    const oldCl = segs.length && !segs.some(s => s.ph || s.say);
+    return '<div class="pstep" data-act="clopen" data-id="' + esc(c.id) + '"><div class="pnum">▶</div><div class="pbody"><div class="pname">' + esc(c.t || 'مقطع') + '</div><div class="pmeta">' + segs.length + ' جملة' + (segs.length ? ' · خلصت ' + dn : ' · لسه فاضي') + (oldCl ? ' · <span style="color:var(--warn)">جمل قديمة</span>' : '') + '</div></div></div>';
+  }).join('');
+  return '<div class="card"><h2>مقاطع من أفلام ومسلسلات</h2><div class="mut">ضيف لينك فيديو من يوتيوب، وبعدها من جوه المقطع دوس «جرّب التحويل»: يجيبلك كل اللي اتقال مقسّم جمل، ومع كل جملة توقيتها وشكلها لما بتتقال. أو حدد الجملة بإيدك بـ«من هنا» و«لحد هنا» واكتبها. بعدها تسمع وتقلّد وتسجل، والتطبيق يقارن كلامك بالجملة.</div>' +
+    '<div class="note">الفيديو بيتشغّل من يوتيوب نفسه، فالتطبيق مش بيقص الفيديو. إنت اللي بتحدد البداية والنهاية.</div>' +
+    '<div class="row2"><button class="btn sec small" data-act="clexp">⬇ صدّر مقاطعي (ملف)</button><button class="btn sec small" data-act="climp">⬆ استورد ملف</button></div><input type="file" id="clfile" accept=".json,application/json" style="display:none"><div class="mut" id="climpmsg"></div>' +
+    '<form id="clForm"><div class="mut">لينك يوتيوب</div><input name="u" dir="ltr" placeholder="https://www.youtube.com/watch?v=..." autocomplete="off"><div class="mut">اسم المقطع (اختياري)</div><input name="t" placeholder="مثال: مشهد من فيلم" autocomplete="off"><button class="btn">＋ أضيف مقطع</button></form></div>' +
+    '<div class="card"><h2>المقاطع (' + all.length + ')</h2>' + (rows || '<div class="mut">مفيش مقاطع لسه. الصق لينك فيديو يوتيوب في الخانة اللي فوق ودوس «＋ أضيف مقطع»، وبعدها من جوه المقطع دوس «جرّب التحويل» يجيبلك كل الكلام.</div>') + '</div>';
+}
+function vClipOne(id) {
+  const c = clFind(id);
+  if (!c) { ui.cl = null; return vClips(); }
+  const segs = c.segs || [];
+  const a = S.clipA || 0, b = S.clipB || 0;
+  const segHTML = segs.map(s => {
+    const dn = (S.clipDone || {})[s.id];
+    return '<div class="card" id="seg-' + esc(s.id) + '"><div class="row2"><button class="btn small" data-act="clplay" data-id="' + esc(s.id) + '">▶ اسمع الجملة</button><button class="btn sec small" data-act="cldone" data-id="' + esc(s.id) + '">' + (dn ? '✓ خلصتها' : 'علّم إني خلصتها') + '</button></div>' +
+
+      '<div class="ex" dir="ltr" style="font-size:19px;font-weight:700;margin:8px 0">' + hlStress(s.en, s.stress) + '</div>' + phHTML(s, 1) + sayHTML(s, 1) + sayNote(s) + '<div class="ar">' + esc(s.ar || '') + '</div>' +
+      (s.tip ? '<div class="note">💡 ' + esc(s.tip) + '</div>' : '') +
+      '<div class="mut">من ' + tsec(s.a) + ' لـ ' + tsec(s.b) + '</div>' +
+      '<div class="clbox" data-id="' + esc(s.id) + '"><div class="row2"><button class="btn small" data-act="clrec" data-id="' + esc(s.id) + '">🎙 سجل وقيّم</button><button class="btn sec small" data-act="clgem" data-id="' + esc(s.id) + '">قيّم بالذكاء الاصطناعي</button></div><div class="mut clsay"></div><div class="clres"></div></div>' +
+      '<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:10px"><button class="btn sec small" style="width:100%;padding:10px 0;font-size:12px;border-radius:12px" data-act="clnudge" data-id="' + esc(s.id) + '" data-k="a" data-v="-1">بداية −1</button><button class="btn sec small" style="width:100%;padding:10px 0;font-size:12px;border-radius:12px" data-act="clnudge" data-id="' + esc(s.id) + '" data-k="a" data-v="1">بداية +1</button><button class="btn sec small" style="width:100%;padding:10px 0;font-size:12px;border-radius:12px" data-act="clnudge" data-id="' + esc(s.id) + '" data-k="b" data-v="-1">نهاية −1</button><button class="btn sec small" style="width:100%;padding:10px 0;font-size:12px;border-radius:12px" data-act="clnudge" data-id="' + esc(s.id) + '" data-k="b" data-v="1">نهاية +1</button></div>' +
+      '<button class="btn small" style="width:100%;margin-top:8px;padding:11px" data-act="clnext" data-id="' + esc(s.id) + '">الجملة اللي بعدها ⏭</button>' +
+      '<div style="text-align:center;margin-top:6px"><button class="btn del small" data-act="cldel" data-id="' + esc(s.id) + '">امسح الجملة</button></div></div>';
+  }).join('');
+  return '<div class="card"><div class="row2"><button class="btn sec small" data-act="clback">→ كل المقاطع</button></div><h2>' + esc(c.t || 'مقطع') + '</h2><div class="mut">' + (c.note ? esc(c.note) : 'شغّل الفيديو، وبعدين حدد بداية ونهاية الجملة.') + '</div>' + (segs.length ? '' : '<div class="note">المقطع لسه فاضي. انزل تحت ودوس «🎬 جرّب التحويل» وهيجبلك كل اللي اتقال مقسّم جمل، بوقت البداية والنهاية لكل جملة.</div>') + ((segs.length && !segs.some(s => s.ph || s.say)) ? '<div class="note">الجمل دي قديمة، مش فيها شكل الكلام.<div style="margin-top:8px"><button class="btn small" style="width:100%;padding:11px" data-act="cltxfix">🔄 حدّث الجمل من الفيديو</button></div><div class="mut" id="clfixmsg"></div></div>' : '') +
+    '<div class="ytw"><div id="ytbox"></div></div>' +
+    '<div class="mut" id="ytstate">بحمّل المشغل...</div>' +
+    '<div class="row2"><button class="btn small" data-act="clmark" data-k="a">من هنا (بداية)</button><button class="btn small" data-act="clmark" data-k="b">لحد هنا (نهاية)</button></div>' +
+    '<div class="mut">البداية: <b id="clA">' + tsec(a) + '</b> · النهاية: <b id="clB">' + tsec(b) + '</b>' + (b > a ? ' · المدة ' + Math.round(b - a) + ' ثانية' : '') + '</div>' +
+    '<div class="mut">سرعة التشغيل</div><div class="seg">' + [1, 0.85, 0.75].map(r => '<button data-act="clrate" data-v="' + r + '" class="' + ((S.clRate || 1) === r ? 'on' : '') + '">' + r + 'x</button>').join('') + '</div>' +
+    '<div class="seg"><button data-act="clloop" class="' + (S.clLoop ? 'on' : '') + '">🔁 كرر الجملة</button><button data-act="clauto" class="' + (S.clAuto === false ? '' : 'on') + '">⏭ اللي بعدها تلقائي</button></div>' +
+    '<div class="mut">الجملة بالإنجليزي</div><input id="clen" dir="ltr" placeholder="الجملة زي ما اتقالت" value="' + esc(S.clipEn || '') + '" autocomplete="off">' +
+    '<div class="mut">معناها بالمصري</div><input id="clar" placeholder="المعنى" value="' + esc(S.clipAr || '') + '" autocomplete="off">' +
+    '<div class="mut">ملاحظة نطق (اختياري)</div><input id="cltip" placeholder="مثال: خلي بالك من th" value="' + esc(S.clipTip || '') + '" autocomplete="off">' +
+    '<button class="btn" data-act="clsave" data-id="' + esc(c.id) + '">💾 احفظ الجملة في المقطع</button><div class="mut" id="clmsg"></div></div>' +
+    '<div class="card"><h2>السكريبت الكامل من يوتيوب</h2><div class="mut">بدل ما تكتب الجمل بإيدك: دوس الزرار، والتطبيق يطلب من Gemini يسمع الفيديو ويكتب كل اللي اتقال مقسّم جمل، ومع كل جملة وقتها، وشكلها لما بتتقال بسرعة (بالحروف الإنجليزية وبعدها بالعربي)، والكلمة اللي عليها التركيز، والكلمات اللي بتلزق في بعضها.</div><div id="cltxbox">' + txInner(c) + '</div></div>' +
+    '<div class="card"><h2>جمل المقطع (' + segs.length + ')</h2><div class="mut">لكل جملة: اسمعها، قلّدها، سجل، وشوف النتيجة.</div></div>' + segHTML;
+}
+
+function render() {
+  nav(); $('#hdrDate').textContent = today();
+  if (S.tab === 'bank' && !ui.bload) { const need = bCurIds().filter(i => !window.BANKD[i] && !bTried.has(i)); if (need.length) setTimeout(bShow, 0); }
+  $('#app').innerHTML = { day: vDayAll, plan: vPlan, today: vToday, lib: vLib, bank: vBank, conv: vConv, clips: vClips, rev: vRev, gram: vGram, prog: vProg, story: vStory, me: vMe }[S.tab]() || vDayAll();
+  if (S.tab === 'clips' && ui.cl) { const c = clFind(ui.cl); if (c && c.vid) ytMount(c.vid); }
+}
+
+// ---------- AI actions ----------
+const themeLoad = () => new Promise(res => {
+  if (window.THEMES) return res();
+  const tag = () => { const sc = document.createElement('script'); sc.src = 'daily/themes.js?v=1'; sc.onload = sc.onerror = () => res(); document.head.appendChild(sc); };
+  fetch('daily/themes.js', { cache: 'reload' }).then(r => r.text()).then(t => { try { (new Function(t))(); } catch (e) { } if (window.THEMES) res(); else tag(); }).catch(tag);
+});
+const infoLoad = () => new Promise(res => {
+  if (window.EXINFO) return themeLoad().then(res);
+  const sc = document.createElement('script'); sc.src = 'daily/exinfo.js?v=2';
+  sc.onload = sc.onerror = () => themeLoad().then(res); document.head.appendChild(sc);
+});
+const themes = () => window.THEMES || [];
+const themeById = id => themes().filter(t => t.id === id)[0] || null;
+const themeOk = t => !!(t && (t.w || []).length >= 5 && (t.p || []).length >= 5);
+const themeList = () => themes().filter(themeOk);
+const dayTheme = () => { const T = themeList(); return T.length ? T[((dayNo() % T.length) + T.length) % T.length] : null; };
+function pickTheme() {
+  const d = S.days[today()] || {};
+  const t = d.theme ? themeById(d.theme) : null;
+  if (themeOk(t)) return t;
+  return dayTheme();
+}
+const exInfo = s => (window.EXINFO || {})[String(s || '').trim()] || {};
+const exAr = (w, s) => { const k = String(s || '').trim(); const a = w && w.arx && w.arx[k]; return (typeof a === 'string' && a) || exInfo(k).a || ''; };
+const exSit = s => exInfo(s).s || '';
+const wSit = k => (window.EXW || {})[String(k || '').toLowerCase()] || '';
+const dLoad = () => new Promise(res => {
+  if (window.DAILY && (window.DAILY.w || []).length) return infoLoad().then(res);
+  const sc = document.createElement('script'); sc.src = 'daily/index.js?v=2';
+  sc.onload = sc.onerror = () => infoLoad().then(res); document.head.appendChild(sc);
+});
+const dayNo = () => { const d = new Date(); return Math.floor(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000); };
+function pickN(list, start, n, used) {
+  const out = []; let i = start, guard = 0;
+  while (out.length < n && guard < list.length * 2) {
+    const it = list[((i % list.length) + list.length) % list.length];
+    const k = String(it[0]).toLowerCase();
+    if (!used.has(k)) { used.add(k); out.push(it); }
+    i++; guard++;
+  }
+  return out;
+}
+function dWord(it, kind) {
+  const t = it[2] || [], ax = it[6] || [], sx = it[7] || [];
+  return {
+    w: it[0], ar: it[1], kind, ex: [t[1] || t[0] || ''],
+    tx: { pa: t[0] || '', pr: t[1] || '', fu: t[2] || '', qu: t[3] || '', ne: t[4] || '', ex: t[5] || '' },
+    good: it[3] || [], bad: it[4] || [], wsit: it[5] || '',
+    arx: t.reduce((o, s, i) => { const k = String(s || '').trim(); const a = ax[i] || ((window.EXINFO || {})[k] || {}).a; if (k && a) o[k] = a; return o; }, {}),
+    sx: t.reduce((o, s, i) => { const k = String(s || '').trim(); const v = sx[i] || ((window.EXINFO || {})[k] || {}).s; if (k && v) o[k] = v; return o; }, {})
+  };
+}
+function dRefresh() {
+  const D = window.DAILY || {};
+  const TH = themes().reduce((a, t) => a.concat(t.w || [], t.p || []), []);
+  const all = (D.w || []).concat(D.p || [], TH);
+  if (!all.length) return false;
+  const map = {}; all.forEach(it => { map[String(it[0]).toLowerCase()] = it; });
+  let n = 0;
+  S.words.forEach(w => {
+    const it = map[String(w.w).toLowerCase()]; if (!it) return;
+    const f = dWord(it, isPhr(w) ? 'phrasal' : 'word');
+    const sig = JSON.stringify([w.ar, w.tx, w.good, w.bad, w.arx, w.sx, w.wsit]);
+    w.ar = f.ar; w.tx = f.tx; w.good = f.good; w.bad = f.bad; w.arx = f.arx; w.sx = f.sx; w.wsit = f.wsit;
+    if (JSON.stringify([w.ar, w.tx, w.good, w.bad, w.arx, w.sx, w.wsit]) !== sig) n++;
+  });
+  if (n) save();
+  return n > 0;
+}
+async function pickSents(topics, dayN, usedS, n) {
+  const out = [];
+  let idx = topics && topics.length ? bIdx().filter(t => topics.indexOf(t.id) > -1) : [];
+  if (!idx.length) idx = bIdx().filter(t => t.c > 2);
+  if (!idx.length) return out;
+  for (let i = 0; i < n; i++) {
+    const t = idx[(((dayN * 3 + i * 7) % idx.length) + idx.length) % idx.length];
+    if (!window.BANKD[t.id]) await bLoad([t.id]);
+    const arr = window.BANKD[t.id] || [];
+    for (let k = 0; k < arr.length; k++) {
+      const row = arr[(((dayN * 11 + i * 13 + k) % arr.length) + arr.length) % arr.length];
+      const key = String(row[0]).toLowerCase();
+      if (!usedS.has(key)) { usedS.add(key); out.push([t.id, arr.indexOf(row)]); break; }
+    }
+  }
+  return out;
+}
+async function genDaily(forceTheme) {
+  ui.busy = 'gen'; ui.msg = ''; render();
+  try {
+    await dLoad();
+    const dk = today();
+    const day = S.days[dk] || (S.days[dk] = { words: [], sents: [] });
+    if (typeof forceTheme === 'string' && day.pack && day.pack.th !== forceTheme && day.pack.ids) {
+      const kw = new Set(day.pack.ids.w || []), ks = new Set(day.pack.ids.s || []);
+      S.words = S.words.filter(x => !(kw.has(x.id) && x.added === dk));
+      S.sents = S.sents.filter(x => !(ks.has(x.id) && x.added === dk));
+      day.words = (day.words || []).filter(id => !kw.has(id));
+      day.sents = (day.sents || []).filter(id => !ks.has(id));
+      day.pack = null;
+    }
+    if (typeof forceTheme === 'string') { day.theme = forceTheme; day.pack = null; save(); }
+    const th = pickTheme();
+    if (!day.pack) {
+      const usedW = new Set(S.words.map(w => String(w.w).toLowerCase()));
+      const usedS = new Set(S.sents.map(x => String(x.t).toLowerCase()));
+      const dayN = dayNo();
+      const D = window.DAILY || {};
+      let pw = [], pp = [], ps = [];
+      if (th) {
+        day.theme = th.id;
+        pw = pickN(th.w, dayN * 5, 5, usedW).map(x => x[0]);
+        pp = pickN(th.p, dayN * 7, 5, usedW).map(x => x[0]);
+        ps = await pickSents(th.t || [], dayN, usedS, 5);
+      } else {
+        if (!(D.w || []).length || !(D.p || []).length) throw new Error('EMPTY');
+        day.theme = '';
+        pw = pickN(D.w, dayN * 5, 5, usedW).map(x => x[0]);
+        pp = pickN(D.p, dayN * 7, 5, usedW).map(x => x[0]);
+        ps = await pickSents(null, dayN, usedS, 5);
+      }
+      day.pack = { th: day.theme || '', w: pw, p: pp, s: ps };
+      save();
+    }
+    const packTh = themeById(day.pack.th);
+    const D = window.DAILY || {};
+    const srcW = packTh ? (packTh.w || []) : (D.w || []);
+    const srcP = packTh ? (packTh.p || []) : (D.p || []);
+    const bw = S.words.filter(w => !isPhr(w)).length, bp = S.words.filter(isPhr).length, bs = S.sents.length;
+    const pids = day.pack.ids || (day.pack.ids = { w: [], s: [] });
+    (day.pack.w || []).forEach(k => { const it = srcW.find(x => x[0] === k); if (it) { const w = addWord(dWord(it, 'word')); if (w && w.added === dk && pids.w.indexOf(w.id) < 0) pids.w.push(w.id); } });
+    (day.pack.p || []).forEach(k => { const it = srcP.find(x => x[0] === k); if (it) { const w = addWord(dWord(it, 'phrasal')); if (w && w.added === dk && pids.w.indexOf(w.id) < 0) pids.w.push(w.id); } });
+    for (const ref of (day.pack.s || [])) {
+      if (!window.BANKD[ref[0]]) await bLoad([ref[0]]);
+      const row = (window.BANKD[ref[0]] || [])[ref[1]];
+      if (row) { const sv = addSent(row[0], row[1]); if (sv && sv.added === dk && pids.s.indexOf(sv.id) < 0) pids.s.push(sv.id); }
+    }
+    save();
+    const aw = S.words.filter(w => !isPhr(w)).length - bw, ap = S.words.filter(isPhr).length - bp, as2 = S.sents.length - bs;
+    ui.fresh = { w: aw, p: ap, s: as2 };
+    const tn = packTh ? packTh.n : '';
+    ui.msg = (aw + ap + as2) ? ('اتحفظوا في المكتبة' + (tn ? ' · موضوع: ' + tn : '') + '. دوس على أي عنصر تشوف الشرح.') : 'عناصر النهاردة جاهزة عندك فوق. بكرة هيجي غيرها.';
+  } catch (e) { ui.msg = aiErr(e); }
+  ui.busy = ''; render();
+}
+
+async function enrichOne(w) {
+  const r = await gemini(`Explain this English item for me: "${w.w}". If it is a full sentence, put it in w unchanged and explain the key phrase. Reply with JSON ${WORD_SHAPE}`, SYS);
+  if (!r || !r.ar) throw new Error('EMPTY');
+  Object.assign(w, { kind: r.kind, pos: r.pos, ar: r.ar, ex: r.ex || [], work: r.work, reg: r.reg, colloc: r.colloc || [], ask: r.ask, enriched: true });
+}
+async function enrichAll(msgEl) {
+  if (ui.enriching) return;
+  const missing = S.words.filter(w => !w.ar);
+  if (!missing.length) { render(); return; }
+  ui.enriching = 1;
+  const todo = missing.slice(0, 20), total = missing.length;
+  for (let i = 0; i < todo.length; i++) {
+    if (msgEl) msgEl.textContent = 'بشرح ' + (i + 1) + ' من ' + todo.length + (total > todo.length ? ' · فاضل ' + (total - i - 1) + ' بعدهم' : '') + '...';
+    try { await enrichOne(todo[i]); save(); }
+    catch (e) {
+      ui.enriching = 0; render();
+      const el = document.getElementById('enMsg');
+      const got = todo.slice(0, i).filter(w => w.ar).length;
+      if (el) el.textContent = aiErr(e) + (got ? ' اتشرح ' + got + ' لحد دلوقتي، والباقي هيكمل لما تدوس «اشرحهم» تاني.' : '');
+      return;
+    }
+    if (i < todo.length - 1) await new Promise(r => setTimeout(r, 1400));
+  }
+  ui.enriching = 0; render();
+  const left = S.words.filter(w => !w.ar).length;
+  const el = document.getElementById('enMsg');
+  if (el) el.textContent = left ? 'شرحت ' + todo.length + '، وفاضل ' + left + '. دوس «اشرحهم» تاني وهيكمل من هنا.' : '';
+}
+async function makeStory() {
+  const src = ui.src || 'today'; let ws = src === 'today' ? todayWords() : src === 'recent' ? S.words.slice(-15) : S.words.slice().sort(() => Math.random() - .5).slice(0, 20);
+  ui.msgFor = 'story';
+  if (!ws.length) { ui.msg = 'مفيش كلمات في الاختيار ده. ضيف كلمات الأول.'; render(); return; }
+  ui.busy = 'story'; ui.msg = ''; render();
+  try {
+    const r = await gemini(`Write a full, long, natural American English story (about 9 segments, each segment 3 to 4 short sentences, so about 30 sentences total; simple B1 level; a coherent plot with a beginning, a problem and an ending). The story must be about ordinary everyday life (for example family, friends, neighbors, shopping, cooking, travel, a trip, health, school, hobbies, weekend plans). Do NOT set it in a call center, customer service, or any workplace. Pick one everyday topic at random (variety seed: ' + Math.floor(Math.random() * 1000) + ') that uses ALL of these words or phrases naturally: ${ws.map(w => w.w).join(', ')}. Each segment must be easy to read aloud in about 15 seconds.\nReply with JSON {"title":"short title","segs":[{"s":[{"t":"sentence","ar":"Egyptian Arabic meaning"}]}]}`, SYS);
+    const segs = (r.segs || []).filter(g => g && g.s && g.s.length); if (!segs.length) throw new Error('EMPTY');
+    ui.story = { title: r.title, segs, used: ws.map(w => w.w) }; dayRec().did.story = 1; save();
+  } catch (e) { ui.msg = aiErr(e); }
+  ui.busy = ''; render();
+}
+
+// ---------- events ----------
+document.addEventListener('click', async e => {
+  const t = e.target.closest('[data-tab],[data-act],[data-src],#gTest,#gDel,#aTest,#aDel,#impBtn,#bk'); if (!t) return;
+  if (t.dataset.tab) { S.tab = t.dataset.tab; save(); ui.msg = ''; render(); window.scrollTo(0, 0); return; }
+  if (t.dataset.src) { ui.src = t.dataset.src; render(); return; }
+  if (t.id === 'gDel') { localStorage.removeItem(GK); render(); return; }
+  if (t.id === 'aDel') { localStorage.removeItem(AK); localStorage.removeItem(AR); render(); return; }
+  if (t.id === 'gTest') { $('#gMsg').textContent = '...'; try { const r = await gemini('Reply with JSON {"ok":true}'); $('#gMsg').textContent = r && r.ok ? '✓ المفتاح شغال.' : 'اتقبل لكن الرد غريب.'; } catch (x) { $('#gMsg').textContent = aiErr(x); } try { await geminiTTS('Hello'); $('#gMsg').textContent += ' ✓ الصوت شغال.'; } catch (x) { $('#gMsg').textContent += ' الصوت: ' + aiErr(x); } return; }
+  if (t.id === 'aTest') {
+    $('#aMsg').textContent = 'بجرب...';
+    try { const r = await fetch('https://' + aregion().trim() + '.stt.speech.microsoft.com/speech/recognition/conversation/cognitiveservices/v1?language=en-US', { method: 'POST', headers: { 'Ocp-Apim-Subscription-Key': akey().trim(), 'Content-Type': 'audio/wav; codecs=audio/pcm; samplerate=16000' }, body: pcmToWav(new Int16Array(8000).buffer, 16000) }); $('#aMsg').textContent = r.status === 401 || r.status === 403 || r.status === 404 ? 'المفتاح أو المنطقة غلط (' + r.status + ').' : r.ok || r.status === 200 ? '✓ المفتاح شغال.' : 'رد غريب: ' + r.status; } catch (x) { $('#aMsg').textContent = 'مفيش اتصال بـAzure. اتأكد من المنطقة.'; }
+    return;
+  }
+  if (t.id === 'impBtn') {
+    const lines = $('#imp').value.split('\n').map(x => x.trim()).filter(Boolean); let n = 0;
+    lines.forEach(l => { if (l.split(/\s+/).length > 3) addSent(l, ''); else if (addWord({ w: l, enriched: false })) n++; }); save();
+    $('#impMsg').textContent = 'اتضافوا ' + lines.length + ' سطر. روح المكتبة واشرح الكلمات.'; $('#imp').value = ''; return;
+  }
+  if (t.id === 'bk') { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(S)], { type: 'application/json' })); a.download = 'english-backup-' + today() + '.json'; a.click(); return; }
+  const act = t.dataset.act;
+  if (act === 'gen') return genDaily();
+  if (act === 'th') return genDaily(t.dataset.id || '');
+  if (act === 'cvopen') { cOpen(t.dataset.id); return; }
+  if (act === 'cvback') { ui.cv = null; render(); window.scrollTo(0, 0); return; }
+  if (act === 'cvdone') { S.conv = S.conv || {}; if (S.conv[t.dataset.id]) delete S.conv[t.dataset.id]; else S.conv[t.dataset.id] = today(); save(); const y = window.scrollY; render(); window.scrollTo(0, y); return; }
+  if (act === 'pstep') { pOpen(+t.dataset.id); return; }
+  if (act === 'pnext') { pOpen(Math.min(PLAN.length - 1, (S.plan && S.plan.cur || 0) + 1)); return; }
+  if (act === 'pback') { S.tab = 'plan'; ui.set = null; ui.sname = ''; save(); render(); window.scrollTo(0, 0); return; }
+  if (act === 'pall') { ui.set = null; ui.sname = ''; ui.bt = 'all'; bShow(); window.scrollTo(0, 0); return; }
+  if (act === 'bt') { ui.set = null; ui.sname = ''; ui.bt = t.dataset.id; bShow(); window.scrollTo(0, 0); return; }
+  if (act === 'cvl') { ui.cvl = t.dataset.id; render(); window.scrollTo(0, 0); return; }
+  if (act === 'clexp') { const b = new Blob([JSON.stringify({ app: 'english-clips', v: 1, date: today(), clips: clMine() }, null, 1)], { type: 'application/json' }); const u = URL.createObjectURL(b); const a = document.createElement('a'); a.href = u; a.download = 'my-clips-' + today() + '.json'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 5000); const m = document.getElementById('climpmsg'); if (m) m.textContent = 'اتنزل ملف فيه ' + clMine().length + ' مقطع. خزّنه في مكان آمن.'; return; }
+  if (act === 'climp') { const f = document.getElementById('clfile'); if (f) f.click(); return; }
+  if (act === 'clopen') { ui.cl = t.dataset.id; S.clipA = 0; S.clipB = 0; S.clipEn = ''; S.clipAr = ''; S.clipTip = ''; render(); window.scrollTo(0, 0); return; }
+  if (act === 'clback') { ui.cl = null; render(); window.scrollTo(0, 0); return; }
+  if (act === 'clmark') { const k = t.dataset.k, v = Math.round(ytNow() * 10) / 10; if (k === 'a') S.clipA = v; else S.clipB = v; save(); const el = document.getElementById(k === 'a' ? 'clA' : 'clB'); if (el) el.textContent = tsec(v); const m = document.getElementById('clmsg'); if (m) m.textContent = (S.clipB > S.clipA) ? 'تمام، المدة ' + Math.round(S.clipB - S.clipA) + ' ثانية. اكتب الجملة واحفظ.' : 'حدد البداية والنهاية.'; return; }
+  if (act === 'clsave') { const c = clFind(t.dataset.id), en = (document.getElementById('clen') || {}).value || '', ar = (document.getElementById('clar') || {}).value || '', tp = (document.getElementById('cltip') || {}).value || '', m = document.getElementById('clmsg'); if (!en.trim()) { if (m) m.textContent = 'اكتب الجملة الأول.'; return; } if (!(S.clipB > S.clipA)) { if (m) m.textContent = 'حدد البداية والنهاية الأول (من هنا / لحد هنا).'; return; } c.segs = c.segs || []; c.segs.push({ id: 's' + Date.now(), a: S.clipA, b: S.clipB, en: en.trim(), ar: ar.trim(), tip: tp.trim() }); S.clipA = 0; S.clipB = 0; S.clipEn = ''; S.clipAr = ''; S.clipTip = ''; save(); render(); return; }
+  if (act === 'clrate') { S.clRate = +t.dataset.v; save(); if (ytP && ytP.setPlaybackRate) { try { ytP.setPlaybackRate(S.clRate); } catch (e) {} } const y = window.scrollY; render(); window.scrollTo(0, y); return; }
+  if (act === 'clloop') { S.clLoop = !S.clLoop; save(); const y = window.scrollY; render(); window.scrollTo(0, y); return; }
+  if (act === 'clauto') { S.clAuto = (S.clAuto === false); save(); const y = window.scrollY; render(); window.scrollTo(0, y); return; }
+  if (act === 'clnext') { const c = clFind(ui.cl), segs = (c && c.segs) || [], i = segs.map(x => x.id).indexOf(t.dataset.id); if (i >= 0 && i + 1 < segs.length) { const nx = segs[i + 1]; ytPlay(nx.a, nx.b, nx.id); const el = document.getElementById('seg-' + nx.id); if (el) { el.scrollIntoView({ block: 'center' }); el.classList.add('hl'); setTimeout(() => el.classList.remove('hl'), 1600); } } return; }
+  if (act === 'clplay') { const c = clFind(ui.cl), sg = (c && c.segs || []).filter(x => x.id === t.dataset.id)[0]; if (!sg) return; if (!ytPlay(sg.a, sg.b, sg.id)) { const say = t.closest('.card').querySelector('.clsay'); if (say) say.textContent = 'المشغل لسه بحمّل. استنى ثانية وجرب.'; } return; }
+  if (act === 'clnudge') { const c = clFind(ui.cl), sg = (c && c.segs || []).filter(x => x.id === t.dataset.id)[0]; if (!sg) return; const k = t.dataset.k; sg[k] = Math.max(0, Math.round((sg[k] + (+t.dataset.v)) * 10) / 10); if (sg.b <= sg.a) sg.b = sg.a + 1; save(); const y = window.scrollY; render(); window.scrollTo(0, y); return; }
+  if (act === 'cldel') { const c = clFind(ui.cl); if (!c) return; c.segs = (c.segs || []).filter(x => x.id !== t.dataset.id); save(); const y = window.scrollY; render(); window.scrollTo(0, y); return; }
+  if (act === 'cldone') { S.clipDone = S.clipDone || {}; if (S.clipDone[t.dataset.id]) delete S.clipDone[t.dataset.id]; else S.clipDone[t.dataset.id] = today(); save(); const y = window.scrollY; render(); window.scrollTo(0, y); return; }
+  if (act === 'cltx') {
+    const c = clFind(ui.cl); if (!c || !c.vid) return;
+    ui.txbusy = 1; ui.tx = null;
+    const bx = document.getElementById('cltxbox'); if (bx) bx.innerHTML = txInner(c);
+    const res = await gemYT('https://www.youtube.com/watch?v=' + c.vid).then(r => Object.assign({ vid: c.vid }, r)).catch(e => ({ vid: c.vid, err: txErr(e), raw: String((e && e.message) || e) }));
+    ui.txbusy = 0; ui.tx = res;
+    const bx2 = document.getElementById('cltxbox'); if (bx2) bx2.innerHTML = txInner(c);
+    return;
+  }
+  if (act === 'cltxfix') {
+    const c = clFind(ui.cl); if (!c || !c.vid) return;
+    const msg = document.getElementById('clfixmsg');
+    t.disabled = true; if (msg) msg.textContent = 'بحوّل الفيديو... ممكن ياخد من ٢٠ لـ ٦٠ ثانية. سيب الشاشة مفتوحة.';
+    let res;
+    try { res = await gemYT('https://www.youtube.com/watch?v=' + c.vid); }
+    catch (e) { t.disabled = false; if (msg) msg.textContent = txErr(e); return; }
+    const mine = clMine(); let tgt = mine.filter(x => x.id === c.id)[0];
+    if (!tgt) { tgt = { id: 'u' + Date.now(), t: c.t || 'مقطع من يوتيوب', vid: c.vid, segs: [] }; mine.push(tgt); }
+    tgt.segs = res.segs.slice(); save(); ui.tx = null; ui.cl = tgt.id; render(); window.scrollTo(0, 0); return;
+  }
+  if (act === 'cltxplay') { const tx = ui.tx; if (!tx || !tx.segs) return; const s = tx.segs[+t.dataset.id]; if (!s) return; if (!ytPlay(s.a, s.b, '')) { const bx = document.getElementById('cltxbox'); if (bx) bx.insertAdjacentHTML('beforeend', '<div class="mut">المشغل لسه بحمّل. استنى ثانية وجرب.</div>'); } return; }
+  if (act === 'cltxsave') {
+    const c = clFind(ui.cl), tx = ui.tx; if (!c || !tx || !tx.segs || !tx.segs.length) return;
+    if ((c.segs || []).length && !confirm('المقطع فيه ' + c.segs.length + ' جملة. أستبدلهم بالـ' + tx.segs.length + ' الجداد؟')) return;
+    const mine = clMine(); let tgt = mine.filter(x => x.id === c.id)[0];
+    if (!tgt) { tgt = { id: 'u' + Date.now(), t: c.t || 'مقطع من يوتيوب', vid: c.vid, segs: [] }; mine.push(tgt); }
+    tgt.segs = tx.segs.slice(); save(); ui.tx = null; ui.cl = tgt.id; render(); window.scrollTo(0, 0); return;
+  }
+  if (act === 'clrec') { const c = clFind(ui.cl), sg = (c && c.segs || []).filter(x => x.id === t.dataset.id)[0]; if (!sg) return; const box = t.closest('.clbox'), say = box.querySelector('.clsay'), res = box.querySelector('.clres'); if (!clMicSupported()) { say.textContent = 'المتصفح ده مش بيدعم التعرف على الكلام. استخدم «قيّم بالذكاء الاصطناعي» أو جرب كروم.'; return; } t.disabled = true; t.textContent = '🎙 بتكلم...'; say.textContent = 'اتكلم دلوقتي بصوت واضح.'; try { const txt = await clListen(); res.innerHTML = clResultHTML(sg.en, txt); say.textContent = ''; } catch (err) { say.textContent = clErr(err); } t.disabled = false; t.textContent = '🎙 سجل وقيّم'; return; }
+  if (act === 'clgem') { const c = clFind(ui.cl), sg = (c && c.segs || []).filter(x => x.id === t.dataset.id)[0]; if (!sg) return; const box = t.closest('.clbox'), say = box.querySelector('.clsay'), res = box.querySelector('.clres'); if (!rec) { try { await startRec(); } catch (err) { say.textContent = aiErr(err); return; } t.textContent = '⏹ وقف'; say.textContent = 'بسجل... اقرا الجملة وبعدين دوس وقف.'; return; } t.disabled = true; t.textContent = '...'; say.textContent = 'بحلل نطقك...'; try { const blob = await stopRec(); const nb = await assess(blob, sg.en); res.innerHTML = nb.gem ? renderGem(nb.gem) : renderAssess(nb); say.textContent = ''; } catch (err) { say.textContent = aiErr(err); } t.disabled = false; t.textContent = 'قيّم بالذكاء الاصطناعي'; return; }
+  if (act === 'bl') { ui.bl = t.dataset.id; bShow(); window.scrollTo(0, 0); return; }
+  if (act === 'bn') { ui.bn = !ui.bn; bShow(); return; }
+  if (act === 'bdone') { S.bank = S.bank || {}; if (S.bank[t.dataset.id]) delete S.bank[t.dataset.id]; else { S.bank[t.dataset.id] = today(); rvAdd('b:' + t.dataset.id, addDays(1), 0); } save(); const y = window.scrollY; render(); window.scrollTo(0, y); return; }
+  if (act === 'bsave') { const x = bItems(t.dataset.id.replace(/-\d+$/, '')).find(z => z.id === t.dataset.id); if (x && !S.sents.some(s => s.t === x.en)) { S.sents.push({ id: uid(), t: x.en, ar: x.ar, added: today() }); save(); } t.textContent = '✓ في المكتبة'; return; }
+  if (act === 'lt') { ui.lt = t.dataset.id; render(); window.scrollTo(0, 0); return; }
+  if (act === 'tolib') { S.tab = 'lib'; ui.lt = t.dataset.id === 'sents' ? 'sents' : 'all'; save(); render(); window.scrollTo(0, 0); return; }
+  if (act === 'dels') { e.stopPropagation(); if (t.dataset.sure) { S.sents = S.sents.filter(x => x.id !== t.dataset.id); save(); render(); } else { t.dataset.sure = 1; t.textContent = 'أكيد؟ دوس تاني'; } return; }
+  if (act === 'peek') { S.peek = t.checked; save(); render(); return; }
+  if (act === 'story') return makeStory();
+  if (act === 'say') { const b = t.closest('.recbox,.rv'); let el = b && b.querySelector('.say'); if (el && !el.id) el.id = 'sy' + uid(); return speak(t.dataset.t, el && el.id); }
+  if (act === 'rec') return onRec(t);
+  if (act === 'open') { if (e.target.closest('.recbox,button,input')) return; ui.open = ui.open === t.dataset.id ? null : t.dataset.id; const y = window.scrollY; render(); window.scrollTo(0, y); return; }
+  if (act === 'delw') { e.stopPropagation(); if (t.dataset.sure) { S.words = S.words.filter(w => w.id !== t.dataset.id); save(); render(); } else { t.dataset.sure = 1; t.textContent = 'أكيد؟ دوس تاني'; } return; }
+  if (act === 'enrich') return enrichAll($('#enMsg'));
+  if (act === 'show') { ui.review = t.dataset.id; render(); return; }
+  if (act === 'rate') { const w = S.words.find(x => x.id === t.dataset.id); if (t.dataset.v === '1') w.box = Math.min(5, (w.box || 0) + 1); else w.box = 0; w.due = addDays(SRS[w.box] || 1); if (w.box === 0) w.due = addDays(0); ui.review = null; save(); if (w.box === 0) { const d = due().filter(x => x.id !== w.id); } render(); return; }
+});
+document.addEventListener('submit', async e => {
+  e.preventDefault(); const f = e.target;
+  if (f.id === 'gForm') { const k = f.k.value.trim(); if (!k) return; localStorage.setItem(GK, k); render(); }
+  if (f.id === 'aForm') { const r = f.r.value.trim().toLowerCase(), k = f.k.value.trim(); if (r) localStorage.setItem(AR, r); if (k) localStorage.setItem(AK, k); render(); }
+  if (f.id === 'clForm') { const u = vidOf(f.u.value), nm = (f.t.value || '').trim(); if (!u) { alert('اللينك مش واضح. الصق لينك فيديو يوتيوب كامل.'); return; } const id = 'u' + Date.now(); clMine().push({ id: id, t: nm || 'مقطع من يوتيوب', vid: u, segs: [] }); S.clipA = 0; S.clipB = 0; save(); ui.cl = id; render(); window.scrollTo(0, 0); return; }
+  if (f.id === 'addForm') {
+    const v = f.w.value.trim(); if (!v) return; const m = $('#addMsg'); m.textContent = 'بشرح...';
+    if (v.split(/\s+/).length > 3) { addSent(v, ''); save(); f.w.value = ''; render(); return; }
+    const w = addWord({ w: v, enriched: false });
+    try { await enrichOne(w); save(); ui.open = w.id; } catch (x) { save(); m.textContent = 'اتضافت من غير شرح: ' + aiErr(x); return; }
+    render();
+  }
+});
+document.addEventListener('change', e => { if (e.target.id === 'bsel') { ui.set = null; ui.sname = ''; ui.bt = e.target.value; bShow(); } });
+document.addEventListener('input', e => { if (e.target.id === 'clen') { S.clipEn = e.target.value; return; } if (e.target.id === 'clar') { S.clipAr = e.target.value; return; } if (e.target.id === 'cltip') { S.clipTip = e.target.value; return; } if (e.target.id === 'q') { ui.filter = e.target.value; const p = e.target.selectionStart; render(); const q = $('#q'); q.focus(); q.setSelectionRange(p, p); } });
+document.addEventListener('change', e => {
+  if (e.target.id === 'clfile') { const f = e.target.files[0]; if (!f) return; f.text().then(t => { try { const o = JSON.parse(t); const arr = Array.isArray(o) ? o : (o.clips || []); if (!Array.isArray(arr)) throw 0; const have = new Set(clMine().map(c => c.id)); let n = 0; arr.forEach(c => { if (!c || !c.id || !c.vid || have.has(c.id)) return; clMine().push({ id: c.id, t: c.t || 'مقطع', vid: c.vid, segs: (c.segs || []).filter(sg => sg && sg.en) }); have.add(c.id); n++; }); save(); render(); const m = document.getElementById('climpmsg'); if (m) m.textContent = 'اتضاف ' + n + ' مقطع.'; } catch (x) { alert('الملف مش نسخة مقاطع صحيحة.'); } }); return; }
+  if (e.target.id === 'rs') { const f = e.target.files[0]; if (!f) return; f.text().then(t => { try { const o = JSON.parse(t); if (!Array.isArray(o.words)) throw 0; S = Object.assign(defaults(), o); save(); render(); } catch (x) { alert('الملف مش نسخة صحيحة.'); } }); }
+});
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });
+// refresh the sentence index past a cached copy (GitHub Pages can hold sents/index.js)
+(async () => {
+  try {
+    const r = await fetch('sents/index.js?t=' + Date.now(), { cache: 'no-store' });
+    if (!r.ok) return;
+    const t = await r.text(), i = t.indexOf('='), j = t.lastIndexOf(';');
+    const A = JSON.parse(t.slice(i + 1, j));
+    if (!Array.isArray(A) || !A.length) return;
+    const sum = A.reduce((a, x) => a + (x.c || 0), 0);
+    if (A.length === bIdx().length && sum === bTotal()) return;
+    window.BANKIDX = A; render();
+  } catch (e) { }
+})();
+render();
+
+// ---------- tap any English word ----------
+function wordAt(x, y) {
+  let r = null;
+  if (document.caretRangeFromPoint) r = document.caretRangeFromPoint(x, y);
+  else if (document.caretPositionFromPoint) { const p = document.caretPositionFromPoint(x, y); if (p) { r = document.createRange(); r.setStart(p.offsetNode, p.offset); } }
+  if (!r || r.startContainer.nodeType !== 3) return '';
+  const t = r.startContainer.textContent, ch = /[A-Za-z'\u2019-]/;
+  let a = r.startOffset, b = a; while (a > 0 && ch.test(t[a - 1])) a--; while (b < t.length && ch.test(t[b])) b++;
+  return t.slice(a, b).replace(/^[-'\u2019]+|[-'\u2019]+$/g, '');
+}
+function closeWs() { const w = $('#ws'); if (w) w.remove(); if (rec) { try { rec.mr.stop(); rec.stream.getTracks().forEach(t => t.stop()); } catch (e) { } rec = null; } }
+function openWs(word) {
+  closeWs();
+  const d = document.createElement('div'); d.id = 'ws'; d.className = 'ws';
+  d.innerHTML = `<div class="wsh"><div class="big en" dir="ltr">${esc(word)}</div><button class="btn del small" id="wsx">✕</button></div>${recBlock('', word)}`;
+  document.body.appendChild(d);
+  speak(word, null);
+}
+document.addEventListener('click', e => {
+  if (e.target.closest('#ws')) { if (e.target.closest('#wsx')) closeWs(); return; }
+  if (e.target.closest('button,input,textarea,select,summary,a,nav,header')) return;
+  const host = e.target.closest('.en,.ex,.big,.bubble'); if (!host) return;
+  const w = wordAt(e.clientX, e.clientY); if (!w || w.length < 2 || !/[A-Za-z]/.test(w)) return;
+  e.stopImmediatePropagation(); e.preventDefault(); openWs(w);
+}, true);
+dLoad().then(() => { try { dRefresh(); } catch (e) { } render(); });
+
+// ---------- شاشات الخطة والمراجعة والقواعد: الأزرار ----------
+function goTab(k) { S.tab = k; save(); render(); window.scrollTo(0, 0); }
+function dayGo(k) {
+  if (k === 'new') return genDaily();
+  if (k === 'rev') return rvStart();
+  if (k === 'bank') return pOpen((S.plan && S.plan.cur) || 0);
+  if (k === 'gram') { const g = gIdx().find(x => !gDone(x.id)) || gIdx()[0]; if (g) ui.gid = g.id; return goTab('gram'); }
+  if (k === 'conv') { const cur = (S.plan && S.plan.cur) || 0; const c = cIdx().find(x => x.s === cur && !cDone(x.id)) || cIdx().find(x => !cDone(x.id)); if (c) return cOpen(c.id); return goTab('conv'); }
+  if (k === 'story') { ui.src = 'today'; return makeStory(); }
+  if (k === 'clip') return goTab('clips');
+  return goTab('day');
+}
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-act]'); if (!t) return;
+  const a = t.dataset.act, id = t.dataset.id;
+  if (a === 'rvstart') { rvStart(); return; }
+  if (a === 'rvearly') {
+    const A = rvAll();
+    ui.rvq = Object.keys(A).sort((x, y) => String(A[x].d).localeCompare(String(A[y].d))).slice(0, 20);
+    ui.rvi = 0; ui.rvshow = false; ui.rvstat = { ok: 0, hard: 0, no: 0 };
+    render(); window.scrollTo(0, 0); return;
+  }
+  if (a === 'rvshow') { ui.rvshow = true; const y = window.scrollY; render(); window.scrollTo(0, y); return; }
+  if (a === 'rvg') {
+    const v = +t.dataset.v, k = ui.rvq[ui.rvi];
+    rvGrade(k, v);
+    ui.rvstat = ui.rvstat || { ok: 0, hard: 0, no: 0 };
+    ui.rvstat[v === 2 ? 'ok' : v === 1 ? 'hard' : 'no']++;
+    ui.rvshow = false; ui.rvi++;
+    render(); window.scrollTo(0, 0); return;
+  }
+  if (a === 'rvgo') { ui.rvq = null; render(); return; }
+  if (a === 'dgo') { dayGo(id); return; }
+  if (a === 'dstart') { dayGo(dayNext()); return; }
+  if (a === 'dtab') { goTab(id); return; }
+  if (a === 'dtgt') { S.dayT = S.dayT || {}; S.dayT.bank = +id; save(); render(); return; }
+  if (a === 'dtog') { S.dayT = S.dayT || {}; S.dayT[id] = S.dayT[id] === 0 ? 1 : 0; save(); render(); return; }
+  if (a === 'gopen') { ui.gid = id; render(); window.scrollTo(0, 0); return; }
+  if (a === 'gback') { ui.gid = null; render(); window.scrollTo(0, 0); return; }
+  if (a === 'gdone') {
+    S.gram = S.gram || {};
+    if (S.gram[id]) delete S.gram[id];
+    else { S.gram[id] = today(); rvAdd('g:' + id, addDays(14), 1); }
+    save(); render(); return;
+  }
+  if (a === 'gpractice') { const g = gFind(id); if (!g) return; ui.set = (g.t || []).slice(); ui.sname = 'تمرين: ' + g.n; ui.bt = 'all'; ui.bl = 'all'; ui.bn = false; S.tab = 'bank'; save(); bShow(); window.scrollTo(0, 0); return; }
+  if (a === 'gmore') { gMore(id); return; }
+  if (a === 'gnext') { const g = gIdx().find(x => !gDone(x.id)) || gIdx()[0]; if (g) { ui.gid = g.id; goTab('gram'); } return; }
+});
