@@ -645,8 +645,9 @@ async function gMore(id) {
 const isDate = v => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
 const maxDate = o => { let m = ''; Object.keys(o || {}).forEach(k => { const v = o[k]; if (isDate(v) && v > m) m = v; }); return m; };
 function lastDid() {
-  const r = { conv: maxDate(S.conv), clip: maxDate(S.clipDone), gram: maxDate(S.gram), story: '', rev: '', lis: maxDate(S.lis) };
-  Object.keys(S.days || {}).forEach(d => { const x = S.days[d]; if (!x || !x.did) return; if (x.did.story && d > r.story) r.story = d; const v = x.did.rev; if (v && ((v.ok || 0) + (v.hard || 0) + (v.no || 0)) > 0 && d > r.rev) r.rev = d; });
+  const lisMax = (() => { let m = ''; Object.keys(S.lis || {}).forEach(k => { const v = (S.lis[k] || {}).d; if (isDate(v) && v > m) m = v; }); return m; })();
+  const r = { conv: maxDate(S.conv), clip: maxDate(S.clipDone), gram: maxDate(S.gram), story: '', rev: '', lis: lisMax };
+  Object.keys(S.days || {}).forEach(d => { const x = S.days[d]; if (!x || !x.did) return; if (x.did.story && d > r.story) r.story = d; if (x.did.lis && d > r.lis) r.lis = d; const v = x.did.rev; if (v && ((v.ok || 0) + (v.hard || 0) + (v.no || 0)) > 0 && d > r.rev) r.rev = d; });
   return r;
 }
 const daysAgo = d => { if (!d) return null; const t = new Date(today() + 'T00:00:00'), x = new Date(d + 'T00:00:00'); return Math.round((t - x) / 86400000); };
