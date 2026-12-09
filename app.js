@@ -169,10 +169,15 @@ const isPhr = w => kindOf(w) !== 'word';
 
 // ---------- Gemini TTS ----------
 const TTS = ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts'];
-const TTS_VOICES = [['Sulafat', 'دافي'], ['Achird', 'ودود'], ['Callirrhoe', 'هادي']];
-const TTS_STYLE = 'warm, natural, relaxed American English, like a friendly native speaker talking to a learner at a comfortable everyday pace';
+const TTS_VOICES = [['Sulafat', 'دافي'], ['Achird', 'ودود'], ['Puck', 'شبابي'], ['Charon', 'هادي'], ['Orus', 'رصين']];
+const TTS_STYLE = 'Warm, natural, relaxed American English, conversational and unhurried, like a friendly young man introducing himself on his first day at work. Not a narrator, no announcer tone, slight smile in the voice.';
 const ttsVoice = () => (TTS_VOICES.some(v => v[0] === S.ttsVoice) ? S.ttsVoice : 'Sulafat');
 const ttsKey = t => ttsVoice() + '|' + t;
+const ttsNameAr = () => (TTS_VOICES.filter(v => v[0] === ttsVoice())[0] || ['', ''])[1];
+let ttsPath = '';
+const ttsSetPath = p => { ttsPath = p; if (S.ttsPath !== p) { S.ttsPath = p; try { save(); } catch (e) { } } };
+const ttsPathAr = () => ({ style: 'Gemini مع ستايل طبيعي', plain: 'Gemini من غير ستايل', browser: 'صوت المتصفح' }[ttsPath]) || (gkey() ? 'لسه ما اتجربش' : 'صوت المتصفح (مفيش مفتاح)');
+const ttsSampleTxt = () => { const c = lisIdx()[0]; return (c && c.s && c.s.length > 1) ? (c.s[0][0] + ' ' + c.s[1][0]) : 'Hi, I am Omar. Today is my first day here. I work in a small shop near my house.'; };
 const audioCache = new Map(); let player = null;
 function pcmToWav(pcm, rate) {
   const b = new ArrayBuffer(44 + pcm.byteLength), v = new DataView(b), w = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
@@ -205,6 +210,7 @@ async function ttsIA(text, key, m) {
   (j.steps || []).forEach(s => { ((s && s.content) || []).forEach(c => { if (c && c.data && String(c.type || 'audio').indexOf('audio') >= 0) part = c; }); });
   if (!part && j.output_audio && j.output_audio.data) part = j.output_audio;
   if (!part) throw new Error('EMPTY');
+  ttsSetPath('style');
   return ttsBlob(part.data, part.mime_type || part.mimeType);
 }
 async function ttsGC(text, key, m) {
@@ -214,6 +220,7 @@ async function ttsGC(text, key, m) {
   const j = await r.json();
   const part = ((j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || []).find(p => p.inlineData);
   if (!part) throw new Error('EMPTY');
+  ttsSetPath('plain');
   return ttsBlob(part.inlineData.data, part.inlineData.mimeType);
 }
 async function geminiTTS(text) {
@@ -801,25 +808,33 @@ function lisSay(text) {
   return new Promise(res => {
     const txt = String(text || ''); if (!txt) return res(false);
     const rate = lisRate();
-    if (!gkey()) return lisSpeakTxt(txt, rate).then(res);
+    if (!gkey()) { ttsSetPath('browser'); return lisSpeakTxt(txt, rate).then(res); }
     const play = u => { try { lisAudio = new Audio(u); lisAudio.playbackRate = rate; lisAudio.onended = () => res(true); lisAudio.onerror = () => res(false); lisAudio.play().catch(() => res(false)); } catch (e) { res(false); } };
     const ck = ttsKey(txt), cached = audioCache.get(ck);
     if (cached) return play(cached);
-    geminiTTS(txt).then(u => { audioCache.set(ck, u); play(u); }).catch(() => { lisSpeakTxt(txt, rate).then(res); });
+    geminiTTS(txt).then(u => { audioCache.set(ck, u); play(u); }).catch(() => { ttsSetPath('browser'); lisSpeakTxt(txt, rate).then(res); });
   });
 }
 function lisSample() {
-  const c = lisFind(ui.lisId);
-  const txt = (c && c.s[0] && c.s[0][0]) || 'Honestly, I was not expecting that at all. Let me think about it for a minute.';
+  const txt = ttsSampleTxt();
   lisStop();
-  const st = ui.lis || (ui.lis = {}); st.err = '';
-  if (!gkey()) { st.err = 'من غير مفتاح Gemini الصوت بيبقى صوت المتصفح.'; render(); lisSpeakTxt(txt, lisRate()); return; }
-  st.err = 'بيجهز العينة...'; render();
+  const say = m => { ui.ttsMsg = m; render(); };
+  ui.ttsMsg = '';
+  if (!gkey()) { ttsSetPath('browser'); say('من غير مفتاح Gemini الصوت بيبقى صوت المتصفح.'); lisSpeakTxt(txt, lisRate()); return; }
+  say('بيجهز العينة...');
   geminiTTS(txt).then(u => {
-    st.err = ''; render();
+    say('العينة اشتغلت بـ ' + ttsPathAr() + ' · الصوت: ' + ttsNameAr());
     const a = new Audio(u); lisAudio = a; a.playbackRate = lisRate();
-    a.onended = () => { render(); }; a.play().catch(() => { st.err = 'الصوت مش راضي يشتغل. جرب تاني.'; render(); });
-  }).catch(e => { st.err = aiErr(e); render(); });
+    a.play().catch(() => say('الصوت مش راضي يشتغل. جرب تاني.'));
+  }).catch(e => { ttsSetPath('browser'); say(aiErr(e) + ' فشغلت صوت المتصفح.'); lisSpeakTxt(txt, lisRate()); });
+}
+function ttsCard() {
+  const on = ttsVoice();
+  return '<div class="card"><h2>صوت المكتبة</h2>'
+    + '<div class="mut">اختار الصوت مرة واحدة، وكل المقاطع هتتقرا بيه. دوس على أي صوت تسمع عينة على طول (نفس جملة أول مقطع).</div>'
+    + '<div class="seg">' + TTS_VOICES.map(v => '<button data-act="lisvoice" data-v="' + v[0] + '" class="' + (on === v[0] ? 'on' : '') + '">' + v[1] + '</button>').join('') + '</div>'
+    + '<button class="btn sec small" data-act="listts" style="margin-top:8px">🎧 اسمع عينة الصوت</button>'
+    + '<div class="mut" style="margin-top:6px">' + esc(ui.ttsMsg || ('الصوت الحالي بيتولد بـ: ' + ttsPathAr())) + '</div></div>';
 }
 async function lisPlay(from) {
   const c = lisFind(ui.lisId); if (!c) return;
@@ -877,7 +892,7 @@ function vLis() {
       h += '<div class="pstep ' + (r ? 'done' : '') + '" data-act="lisopen" data-id="' + c.id + '"><div class="pnum">' + (r ? '✓' : (i + 1)) + '</div><div class="pbody"><div class="pname">' + esc(c.n) + '</div><div class="pmeta">' + esc(meta) + '</div></div></div>';
     });
   }
-  return '<div class="card"><h2>مكتبة الاستماع</h2><div class="mut">مقاطع من مواضيع التطبيق، من سهل لصعب. الطريقة: تسمع المقطع كامل <b>من غير ما تشوف النص</b>، وبعدين الأسئلة بتفتح، وبعد ما تجاوب النص بيظهر مع الترجمة والتسجيل.</div>'
+  return ttsCard() + '<div class="card"><h2>مكتبة الاستماع</h2><div class="mut">مقاطع من مواضيع التطبيق، من سهل لصعب. الطريقة: تسمع المقطع كامل <b>من غير ما تشوف النص</b>، وبعدين الأسئلة بتفتح، وبعد ما تجاوب النص بيظهر مع الترجمة والتسجيل.</div>'
     + '<div class="prog"><div style="width:' + pc + '%"></div></div><div class="mut">خلصت ' + doneN + ' من ' + all.length + ' · سمعت ' + blindN + ' منهم من غير نص</div>'
     + (nx ? '<button class="btn" data-act="lisopen" data-id="' + nx.id + '">' + (doneN ? 'كمّل: ' : 'ابدأ: ') + esc(nx.n) + ' (' + LIS_LV[nx.lv] + ') ←</button>' : '')
     + '<div class="mut" style="margin-top:8px">الصوت بيشتغل بمفتاح Gemini، ولو المفتاح مش موجود بيشتغل بصوت المتصفح — الاتنين مجانيين.</div></div>'
@@ -900,8 +915,9 @@ function vLisOne(id) {
     + (st.playing ? '<button class="btn del" data-act="lisstop">⏸ وقف</button>' : '<button class="btn" data-act="lisplay">▶ ' + (st.done ? 'اسمع تاني من الأول' : 'اسمع المقطع') + '</button>')
     + (st.i > 0 && !st.playing ? '<button class="btn sec" data-act="lisplay" data-v="' + Math.max(0, st.i - 1) + '">من الجملة اللي وقفت عندها</button>' : '')
     + '<div class="mut" style="margin-top:8px">السرعة</div><div class="seg">' + [1, 0.85, 0.75].map(r => '<button data-act="lisrate" data-v="' + r + '" class="' + (lisRate() === r ? 'on' : '') + '">' + r + 'x</button>').join('') + '</div>'
-    + '<div class="mut" style="margin-top:8px">الصوت</div><div class="seg">' + TTS_VOICES.map(v => '<button data-act="lisvoice" data-v="' + v[0] + '" class="' + (ttsVoice() === v[0] ? 'on' : '') + '">' + v[1] + '</button>').join('') + '</div>'
+    + '<div class="mut" style="margin-top:8px">الصوت: ' + esc(ttsNameAr()) + ' — تغييره من تبويب الاستماع أو الإعدادات</div>'
     + '<button class="btn sec small" data-act="listts" style="margin-top:8px">🎧 اسمع عينة الصوت</button>'
+    + (ui.ttsMsg ? '<div class="mut" style="margin-top:6px">' + esc(ui.ttsMsg) + '</div>' : '')
     + (st.err ? '<div class="note">' + esc(st.err) + '</div>' : '') + '</div>';
   h += '<div class="card"><h2>أسئلة الفهم</h2>'
     + (!open ? '<div class="note">الأسئلة بتفتح بعد ما تسمع المقطع كامل. دوس «اسمع المقطع» فوق.</div>' : c.q.map((q, i) => {
@@ -976,7 +992,7 @@ function hl(t, used) {
 }
 function vMe() {
   const weak = Object.entries(S.weak).sort((a, b) => b[1].n - a[1].n).slice(0, 8);
-  return `<div class="card"><h2>مفتاح Gemini</h2><div class="mut">للكلمات والقصص والصوت. محفوظ على موبايلك بس. اكتبه هنا في التطبيق، مش في الشات.</div>
+  return ttsCard() + `<div class="card"><h2>مفتاح Gemini</h2><div class="mut">للكلمات والقصص والصوت. محفوظ على موبايلك بس. اكتبه هنا في التطبيق، مش في الشات.</div>
   <form id="gForm"><input name="k" type="password" placeholder="${gkey() ? '✓ محفوظ' : 'الصق المفتاح'}" autocomplete="off" dir="ltr"><button class="btn">${gkey() ? 'غيّر المفتاح' : 'احفظ'}</button></form><div class="row2">${gkey() ? '<button class="btn sec small" id="gTest">جرب المفتاح</button><button class="btn del" id="gDel">امسح</button>' : ''}</div><div class="mut" id="gMsg"></div></div>
   <div class="card"><h2>مفتاح Azure (اختياري)</h2><div class="mut">تقييم النطق بيشتغل بمفتاح Gemini لوحده. لو عندك Azure Speech حطه هنا وهيدي درجات تفصيلية. المفتاح والمنطقة (زي westeurope). محفوظين على موبايلك بس.</div>
   <form id="aForm"><input name="r" placeholder="المنطقة مثلا westeurope" value="${esc(aregion())}" dir="ltr" autocomplete="off"><input name="k" type="password" placeholder="${akey() ? '✓ محفوظ' : 'الصق مفتاح Azure'}" autocomplete="off" dir="ltr" style="margin-top:8px"><button class="btn">احفظ</button></form><div class="row2">${akey() ? '<button class="btn sec small" id="aTest">جرب Azure</button><button class="btn del" id="aDel">امسح</button>' : ''}</div><div class="mut" id="aMsg"></div></div>
