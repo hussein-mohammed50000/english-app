@@ -468,7 +468,7 @@ function vRevCard() {
 // ---------- خطة اليوم: بلان واحد بالترتيب ----------
 function dayT() {
   const d = S.dayT = S.dayT || {};
-  return { bank: d.bank || 20, rev: d.rev || 30, story: d.story !== 0, clip: d.clip !== 0, gram: d.gram !== 0, conv: d.conv !== 0, lis: d.lis !== 0 };
+  return { bank: d.bank || 15, rev: d.rev || 30, story: d.story !== 0, clip: d.clip !== 0, gram: d.gram !== 0, conv: d.conv !== 0, lis: d.lis !== 0 };
 }
 function daySnap() { const r = dayRec(); if (r.due0 == null) { r.due0 = rvDue().length; save(); } return r; }
 function dayStats() {
@@ -629,7 +629,7 @@ function vDay() {
     + '<div class="mut" style="margin-top:8px">' + (isRevDay() ? 'النهاردة يوم مراجعة خفيف: مفيش جديد، راجع المستحق كله. لو فاضي خد قصة أو مقطع، وبكرة نبدأ أسبوع جديد.' : 'الترتيب مقصود: جديد ← مراجعة ← قواعد ← حوار ← قصة ← مقطع. لو مش فاضي لكل ده، اعمل أول خطوتين بس وهما الأهم.') + '</div></div>'
     + '<div class="card"><h2>خطوات النهاردة</h2>' + L2.map(row).join('') + '<div class="mut" style="margin-top:10px">دوس على أي خطوة تروح لها.</div></div>'
     + '<div class="card"><h2>خطتك الكبيرة</h2><div class="mut">إنت في الخطوة ' + (cur + 1) + ' من ' + PLAN.length + ': <b>' + esc(cs.n) + '</b></div><div class="mut">' + esc(cs.d || '') + '</div><button class="btn sec" data-act="pstep" data-id="' + cur + '">افتح الخطوة دي</button><button class="btn sec" data-act="dtab" data-id="prog">شوف تقدمك كله</button></div>'
-    + '<div class="card"><h2>ظبط الخطة</h2><div class="mut">جمل جديدة في اليوم</div><div class="seg">' + [10, 20, 30, 40].map(n => '<button data-act="dtgt" data-id="' + n + '" class="' + (t.bank === n ? 'on' : '') + '">' + n + '</button>').join('') + '</div>'
+    + '<div class="card"><h2>ظبط الخطة</h2><div class="mut">جمل جديدة في اليوم</div><div class="seg">' + [10, 15, 20, 30].map(n => '<button data-act="dtgt" data-id="' + n + '" class="' + (t.bank === n ? 'on' : '') + '">' + n + '</button>').join('') + '</div>'
     + '<div class="mut" style="margin-top:8px">الخطوات الاختيارية</div><div class="seg">' + [['lis', 'استماع'], ['gram', 'قواعد'], ['conv', 'حوار'], ['story', 'قصة'], ['clip', 'مقطع']].map(x => '<button data-act="dtog" data-id="' + x[0] + '" class="' + (t[x[0]] ? 'on' : '') + '">' + x[1] + '</button>').join('') + '</div></div>';
 }
 function vDayAll() { return vDay() + vToday() + vStory(); }
