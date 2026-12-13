@@ -1334,7 +1334,7 @@ const WRTASK = [
   { id: 'formal', lv: 2, n: 'رسالة رسمية', en: 'Write a short formal message to a company: say who you are, what the problem is, what you already tried, and what you expect from them.', ar: 'اكتب رسالة رسمية قصيرة لشركة: انت مين، المشكلة إيه، جربت إيه، ومستني منهم إيه.', min: 60, hint: ['Dear Sir or Madam,', 'I am writing about …', 'I have already …', 'I would appreciate …'] },
   { id: 'review', lv: 2, n: 'رأيك في فيلم أو مسلسل', en: 'Write about a film or series you watched: what it is about, what you liked, what you did not like, and whether you recommend it.', ar: 'اكتب عن فيلم أو مسلسل شفته: عن إيه، عجبك إيه، مش عجبك إيه، وترشحه ولا لأ.', min: 60, hint: ['It is about …', 'What I liked most is …', 'The only problem is …', 'I recommend it if …'] }
 ];
-const wrAll = () => (S.wr = S.wr || { tries: [], mist: {}, done: {} });
+const wrAll = () => { const w = (S.wr = S.wr || {}); if (!w.tries) w.tries = []; if (!w.mist) w.mist = {}; if (!w.done) w.done = {}; return w; };
 const wrD = () => (S.wrDraft = S.wrDraft || { task: '', free: '' });
 const wrTodayN = () => ((wrAll().done || {})[today()] || 0);
 function wrDayNo() { const d = new Date(); return Math.floor((d - new Date(d.getFullYear(), 0, 0)) / 86400000) + d.getFullYear() * 400; }
@@ -1513,6 +1513,7 @@ async function wrFix(kind) {
   x.res.mistakes.forEach(m => {
     const k = String(m.type || 'grammar').toLowerCase().trim();
     if (!MIST_AR[k]) return;
+    W.mist = W.mist || {};
     W.mist[k] = W.mist[k] || { n: 0, ex: [] };
     W.mist[k].n++;
     if (m.wrong && m.right) { W.mist[k].ex = W.mist[k].ex || []; W.mist[k].ex.unshift([m.wrong, m.right]); W.mist[k].ex = W.mist[k].ex.slice(0, 4); }
