@@ -1879,7 +1879,11 @@ document.addEventListener('click', async e => {
     ui.brg = t.dataset.id;
     const ids = bCurIds();
     const has = ui.brg === 'all' || ids.some(i => (window.BANKD[i] || []).some(x => (x[3] || 0) === +ui.brg));
-    if (!has) { ui.set = null; ui.sname = ''; ui.bt = 'all'; }
+    if (!has) {
+      const g = ui.brg === '2' ? 3 : (ui.brg === '1' ? 4 : null);
+      const first = g ? bIdx().filter(t => t.g === g)[0] : null;
+      ui.set = null; ui.sname = ''; ui.bt = first ? first.id : 'all';
+    }
     bShow(); window.scrollTo(0, 0); return;
   }
   if (act === 'wgenex') {
