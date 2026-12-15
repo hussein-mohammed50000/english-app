@@ -1875,7 +1875,13 @@ document.addEventListener('click', async e => {
   if (act === 'clrec') { const c = clFind(ui.cl), sg = (c && c.segs || []).filter(x => x.id === t.dataset.id)[0]; if (!sg) return; const box = t.closest('.clbox'), say = box.querySelector('.clsay'), res = box.querySelector('.clres'); if (!clMicSupported()) { say.textContent = 'المتصفح ده مش بيدعم التعرف على الكلام. استخدم «قيّم بالذكاء الاصطناعي» أو جرب كروم.'; return; } t.disabled = true; t.textContent = '🎙 بتكلم...'; say.textContent = 'اتكلم دلوقتي بصوت واضح.'; try { const txt = await clListen(); res.innerHTML = clResultHTML(sg.en, txt); say.textContent = ''; } catch (err) { say.textContent = clErr(err); } t.disabled = false; t.textContent = '🎙 سجل وقيّم'; return; }
   if (act === 'clgem') { const c = clFind(ui.cl), sg = (c && c.segs || []).filter(x => x.id === t.dataset.id)[0]; if (!sg) return; const box = t.closest('.clbox'), say = box.querySelector('.clsay'), res = box.querySelector('.clres'); if (!rec) { try { await startRec(); } catch (err) { say.textContent = aiErr(err); return; } t.textContent = '⏹ وقف'; say.textContent = 'بسجل... اقرا الجملة وبعدين دوس وقف.'; return; } t.disabled = true; t.textContent = '...'; say.textContent = 'بحلل نطقك...'; try { const blob = await stopRec(); const nb = await assess(blob, sg.en); res.innerHTML = nb.gem ? renderGem(nb.gem) : renderAssess(nb); say.textContent = ''; } catch (err) { say.textContent = aiErr(err); } t.disabled = false; t.textContent = 'قيّم بالذكاء الاصطناعي'; return; }
   if (act === 'bl') { ui.bl = t.dataset.id; bShow(); window.scrollTo(0, 0); return; }
-  if (act === 'brg') { ui.brg = t.dataset.id; bShow(); window.scrollTo(0, 0); return; }
+  if (act === 'brg') {
+    ui.brg = t.dataset.id;
+    const ids = bCurIds();
+    const has = ui.brg === 'all' || ids.some(i => (window.BANKD[i] || []).some(x => (x[3] || 0) === +ui.brg));
+    if (!has) { ui.set = null; ui.sname = ''; ui.bt = 'all'; }
+    bShow(); window.scrollTo(0, 0); return;
+  }
   if (act === 'wgenex') {
     const w = (S.words || []).find(x => x.id === t.dataset.id); if (!w) return;
     t.disabled = true; t.textContent = 'بجيب أمثلة...';
