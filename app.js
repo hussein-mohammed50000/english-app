@@ -713,7 +713,7 @@ function d3row(x, i) {
 }
 function vDay3() {
   const L2 = day3Steps(), doneN = L2.filter(x => x.done).length, all = doneN === L2.length;
-  const mins = L2.reduce((a, x) => a + (x.done ? 0 : x.mins), 0);
+  const mins = L2.reduce((a, x) => a + x.mins, 0);
   return '<div class="card"><h2>خطة النهاردة</h2>'
     + '<div class="mut">' + (all ? 'خلصت النهاردة ✓' : '٣ خطوات · حوالي ' + mins + ' دقيقة') + ' · ' + doneN + ' من ' + L2.length + ' خلصوا</div>'
     + '<div class="prog"><div style="width:' + Math.round(doneN * 100 / L2.length) + '%"></div></div>'
