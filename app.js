@@ -5,14 +5,14 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const today = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
 const uid = () => Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4);
-const defaults = () => ({ words: [], sents: [], days: {}, weak: {}, bank: {}, plan: {}, conv: {}, rv: {}, gram: {}, gx: {}, dayT: {}, wk: {}, wkH: {}, lis: {}, tab: 'day' });
+const defaults = () => ({ words: [], sents: [], days: {}, weak: {}, bank: {}, plan: {}, conv: {}, rv: {}, gram: {}, gx: {}, dayT: {}, wk: {}, wkH: {}, lis: {}, wr: {}, wrDraft: {}, wrDr: null, tab: 'day' });
 let S; try { S = Object.assign(defaults(), JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { S = defaults(); }
 const save = () => localStorage.setItem(KEY, JSON.stringify(S));
 const gkey = () => localStorage.getItem(GK) || '';
 const akey = () => localStorage.getItem(AK) || '';
 const aregion = () => localStorage.getItem(AR) || '';
 const L = s => `<bdi dir="ltr" class="en">${esc(s)}</bdi>`;
-let ui = { set: null, sname: '', bt: 'greet', bl: 'all', cvl: 'all', cl: null, bn: false, lt: 'all', fresh: null, busy: '', msg: '', story: null, cur: null, review: null, filter: '', open: null, last: null, wkopen: false, lisId: null, lis: null };
+let ui = { set: null, sname: '', bt: 'greet', bl: 'all', cvl: 'all', cl: null, bn: false, lt: 'all', brg: 'all', fresh: null, busy: '', msg: '', story: null, cur: null, review: null, filter: '', open: null, last: null, wkopen: false, lisId: null, lis: null, wrv: null, wrLast: null, wrLastFree: null, wrOne: null };
 
 // ---------- Gemini text ----------
 const MODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'];
@@ -295,9 +295,8 @@ function renderGem(j) {
 async function assess(blob, ref) {
   const { wav, sec, peak } = await toWav16(blob);
   if (peak < 0.02 || sec < 0.7) throw new Error('NOSPEECH');
-  if (sec > 45) throw new Error('BAD:التسجيل طويل. سجل جملة واحدة.');
-  if (!(akey() && aregion())) { if (!gkey()) throw new Error('NOKEY'); return { gem: await assessGemini(wav, ref) }; }
-  if (sec > 29) throw new Error('BAD:التسجيل أطول من 30 ثانية. سجل جملة أقصر.');
+  if (sec > 180) throw new Error('BAD:التسجيل أطول من ٣ دقايق. سجل جزء أقصر.');
+  if (!(akey() && aregion()) || sec > 29) { if (!gkey()) throw new Error('NOKEY'); return { gem: await assessGemini(wav, ref) }; }
   const cfg = btoa(JSON.stringify({ ReferenceText: ref, GradingSystem: 'HundredMark', Granularity: 'Phoneme', Dimension: 'Comprehensive', EnableMiscue: 'True' }));
   let r; try { r = await fetch('https://' + aregion().trim() + '.stt.speech.microsoft.com/speech/recognition/conversation/cognitiveservices/v1?language=en-US&format=detailed', { method: 'POST', headers: { 'Ocp-Apim-Subscription-Key': akey().trim(), 'Content-Type': 'audio/wav; codecs=audio/pcm; samplerate=16000', 'Pronunciation-Assessment': cfg, Accept: 'application/json' }, body: wav }); } catch (e) { throw new Error('NET'); }
   if (r.status === 401 || r.status === 403 || r.status === 404) throw new Error('BADAZ');
@@ -383,6 +382,44 @@ const rvTopicOf = k => k.slice(2).replace(/-\d+$/, '');
 // ---------- مفيش محتوى شغل هنا: الشغل مكانه تطبيق خدمة العملاء ----------
 const WORK_TOPICS = ['job','wk','warehouse','small','small2','cust','shift','overtime','delivery2','newjob','commute','safe','phone2','money3','d_work','d_boss','d_delivery','d_interview2','followup','interview'];
 const WORK_RE = /\b(shifts?|boss|warehouse|overtime|supervisor|colleagues?|coworkers?|customers?|manager|invoices?|employees?|resume|call cent(er|re)|clock in|day off|stock room)\b/i;
+// أمثلة المراجعة تبقى من الحياة عمومًا: أي مثال عن الشغل أو الكول سنتر بيتشال
+const EXWORK_RE = /\b(customers?|clients?|call cent(er|re)|callers?|manager|boss|supervisor|colleagues?|coworkers?|employees?|employer|refunds?|complaints?|escalat\w*|tickets?|invoices?|polic(y|ies)|warranty|order number|job interview|at work|my work|the company|the office|shift|warehouse|store manager|accounts?|department|representative|agents?|support|deadline|meeting|reports?|project|office|the system|transfer you)\b/i;
+const exClean = w => (w && w.ex ? w.ex : []).filter(e => !EXWORK_RE.test(String(e)));
+function wEx(w) { return exClean(w).slice(0, 2); }
+let exFixDone = false;
+function exFix() {
+  if (exFixDone || !window.THEMES) return;
+  exFixDone = true;
+  const map = {};
+  (window.THEMES || []).forEach(t => (t.w || []).forEach(x => { if (x && x[0]) map[String(x[0]).toLowerCase().trim()] = x; }));
+  let n = 0;
+  (S.words || []).forEach(w => {
+    const t = map[String(w.w || '').toLowerCase().trim()];
+    if (!t) return;
+    const bad = !(w.ex || []).length || (w.ex || []).some(e => EXWORK_RE.test(String(e))) || (w.wsit && EXWORK_RE.test(String(w.wsit)));
+    if (!bad) return;
+    const exs = (t[2] || []).slice(0, 6), ars = (t[6] || []).slice(0, 6);
+    if (!exs.length) return;
+    w.ex = exs; w.wsit = t[5] || w.wsit;
+    if (t[3]) w.good = t[3].slice(); if (t[4]) w.bad = t[4].slice();
+    const arx = {}; exs.forEach((e, i) => { if (ars[i]) arx[e] = ars[i]; });
+    w.arx = Object.assign({}, w.arx || {}, arx);
+    delete w.work; n++;
+  });
+  if (n) { try { save(); } catch (e) { } }
+}
+async function wGenEx(w) {
+  const sys = 'You write simple natural American English examples for an Egyptian learner. Everyday life only: home, family, friends, food, shopping, travel, health, hobbies, weekend plans. Never call-center, customer service, job interviews, bosses or office scenes. Egyptian Arabic meanings must be colloquial Egyptian, not literal translation. Reply only with JSON.';
+  const q = 'Word or phrase: "' + w.w + '"\nWrite 6 different short everyday sentences (4 to 9 words each) that use it naturally in different real-life situations, and for each one its Egyptian Arabic meaning. Also give "wsit": one short Egyptian Arabic line about where people say it.\nReply JSON: {"examples":[{"en":"sentence","ar":"المعنى بالمصري"}],"wsit":"..."}';
+  const j = await gemini(q, sys);
+  const arr = (j.examples || []).filter(x => x && x.en);
+  if (!arr.length) throw new Error('EMPTY');
+  w.ex = arr.map(x => String(x.en).trim());
+  const arx = {}; arr.forEach(x => { if (x.ar) arx[String(x.en).trim()] = String(x.ar).trim(); });
+  w.arx = Object.assign({}, w.arx || {}, arx);
+  if (j.wsit) w.wsit = j.wsit;
+  delete w.work; save();
+}
 function isWorkKey(k) {
   if (!k) return false;
   if (k[0] === 'b') return WORK_TOPICS.indexOf(rvTopicOf(k)) > -1;
@@ -404,7 +441,7 @@ async function rvStart() {
   const q = rvDue(), tps = [];
   q.forEach(k => { if (k[0] === 'b') { const tp = rvTopicOf(k); if (!window.BANKD[tp] && tps.indexOf(tp) < 0) tps.push(tp); } });
   if (tps.length) await bLoad(tps);
-  ui.rvq = q.slice(0, 15); ui.rvi = 0; ui.rvshow = false; ui.rvstat = { ok: 0, hard: 0, no: 0 };
+  ui.rvq = q.slice(0, 30); ui.rvi = 0; ui.rvshow = false; ui.rvstat = { ok: 0, hard: 0, no: 0 };
   render(); window.scrollTo(0, 0);
 }
 const rvMastered = () => { const A = rvAll(); return Object.keys(A).filter(k => (A[k].b || 0) >= 4).length; };
@@ -442,9 +479,11 @@ function vRevCard() {
   let front = '', back = '', say = '';
   if (it.t === 'w') {
     front = L(it.w.w); say = it.w.w;
-    back = '<div class="ar">' + esc(it.w.ar || '') + '</div>' + (it.w.wsit ? '<div class="wsit">بتتقال فين: ' + esc(it.w.wsit) + '</div>' : '')
-      + (it.w.ex || []).slice(0, 2).map(x => '<div class="ex">' + L(x) + '</div>').join('')
-      + (it.w.work ? '<div class="note">💡 ' + esc(it.w.work) + '</div>' : '');
+    const exs = wEx(it.w);
+    back = '<div class="ar">' + esc(it.w.ar || '') + '</div>' + (it.w.wsit && !EXWORK_RE.test(String(it.w.wsit)) ? '<div class="wsit">بتتقال فين: ' + esc(it.w.wsit) + '</div>' : '')
+      + exs.map(x => '<div class="ex">' + L(x) + '</div>' + (exAr(it.w, x) ? '<div class="ar exar">' + esc(exAr(it.w, x)) + '</div>' : '')).join('')
+      + (it.w.work && !EXWORK_RE.test(String(it.w.work)) ? '<div class="note">💡 ' + esc(it.w.work) + '</div>' : '')
+      + (exs.length ? '' : '<div class="note">مفيش أمثلة من الحياة للكلمة دي. <button class="btn sec small" data-act="wgenex" data-id="' + it.w.id + '">جيب أمثلة من الحياة</button></div>');
   } else if (it.t === 's') {
     if (rev) { front = '<div class="ar" style="font-size:19px">' + esc(it.s.ar || '') + '</div>'; back = '<div class="big">' + L(it.s.t) + '</div>'; say = it.s.t; }
     else { front = L(it.s.t); back = '<div class="ar">' + esc(it.s.ar || '') + '</div>'; say = it.s.t; }
@@ -468,7 +507,7 @@ function vRevCard() {
 // ---------- خطة اليوم: بلان واحد بالترتيب ----------
 function dayT() {
   const d = S.dayT = S.dayT || {};
-  return { bank: d.bank || 15, rev: d.rev || 30, story: d.story !== 0, clip: d.clip !== 0, gram: d.gram !== 0, conv: d.conv !== 0, lis: d.lis !== 0 };
+  return { bank: d.bank || 15, rev: d.rev || 30, wr: d.wr !== 0, story: d.story !== 0, clip: d.clip !== 0, gram: d.gram !== 0, conv: d.conv !== 0, lis: d.lis !== 0 };
 }
 function daySnap() { const r = dayRec(); if (r.due0 == null) { r.due0 = rvDue().length; save(); } return r; }
 function dayStats() {
@@ -487,11 +526,12 @@ function dayStats() {
 }
 function daySteps() {
   const s = dayStats(), t = dayT(), out = [], rd = isRevDay();
-  if (!rd) out.push({ k: 'new', n: 'جديد النهاردة', d: '٣ كلمات + جملتين من موضوع اليوم', got: Math.min(s.newItems, 5), tgt: 5 });
-  const rvT = rd ? (s.due0 || 0) : Math.min(s.due0 || 0, 15);
-  out.push({ k: 'rev', n: rd ? 'مراجعة الأسبوع' : 'مراجعة المستحق', d: !s.due0 ? 'مفيش مستحق — لو حبيت راجع بدري' : rd ? ('يوم المراجعة الخفيف: المستحق كله (' + s.due0 + ') من غير جديد') : (s.due0 > 15 ? 'المستحق ' + s.due0 + ' — هدف النهاردة ١٥ كارت بس' : 'المستحق النهاردة ' + s.due0 + ' عنصر'), got: Math.min(s.revN, rvT), tgt: rvT });
+  if (!rd) out.push({ k: 'new', n: 'جديد النهاردة', d: '٥ كلمات + ٥ عبارات + ٥ جمل من موضوع اليوم', got: Math.min(s.newItems, 15), tgt: 15 });
+  const rvT = rd ? (s.due0 || 0) : Math.min(s.due0 || 0, 30);
+  out.push({ k: 'rev', n: rd ? 'مراجعة الأسبوع' : 'مراجعة المستحق', d: !s.due0 ? 'مفيش مستحق — لو حبيت راجع بدري' : rd ? ('يوم المراجعة الخفيف: المستحق كله (' + s.due0 + ') من غير جديد') : (s.due0 > 30 ? 'المستحق ' + s.due0 + ' — هدف النهاردة جلسة واحدة (٣٠)' : 'المستحق النهاردة ' + s.due0 + ' عنصر'), got: Math.min(s.revN, rvT), tgt: rvT });
   if (!rd && t.lis) out.push({ k: 'lis', n: 'مقطع استماع', d: 'اسمع من غير نص، وبعدين جاوب', got: Math.min(s.lisToday, 1), tgt: 1 });
   if (!rd && t.bank) out.push({ k: 'bank', n: 'جمل جديدة من المكتبة', d: 'علّم على جمل حفظتها من خطوتك', got: Math.min(s.bankToday, t.bank), tgt: t.bank });
+  if (!rd && t.wr) out.push({ k: 'wr', n: 'كتابة', d: 'اكتب ٣ إلى ٥ جمل بالإنجليزي وخلّي التصحيح يقولك الغلط', got: Math.min(wrTodayN(), 1), tgt: 1 });
   if (!rd && t.gram) out.push({ k: 'gram', n: 'قاعدة الأسبوع', d: 'اقرا القاعدة وافهم أمثلتها', got: Math.min(s.gramToday, 1), tgt: 1 });
   if (!rd && t.conv) out.push({ k: 'conv', n: 'حوار الأسبوع', d: 'اقرا الحوار كامل بصوت عالي', got: Math.min(s.convToday, 1), tgt: 1 });
   if (t.story) out.push({ k: 'story', n: 'قصة من كلماتك', d: 'اسمع كل جزء وقلّده', got: s.story, tgt: 1 });
@@ -621,73 +661,18 @@ function vDay() {
   const cur = (S.plan && S.plan.cur) || 0, cs = PLAN[cur] || { n: '', d: '' };
   const nx = dayNext();
   const row = x => '<div class="pstep ' + (x.done ? 'done' : x.k === nx ? 'now' : '') + '" data-act="dgo" data-id="' + x.k + '"><div class="pnum">' + (x.done ? '✓' : (L2.indexOf(x) + 1)) + '</div><div class="pbody"><div class="pname">' + esc(x.n) + '</div><div class="pmeta">' + esc(x.d) + ' · ' + x.got + '/' + (x.tgt || '—') + '</div><div class="pbar"><div style="width:' + (x.tgt ? Math.min(100, Math.round(x.got * 100 / x.tgt)) : 100) + '%"></div></div></div></div>';
-  return vWeek() + '<div class="card"><h2>الخطة التفصيلية</h2><div class="mut">' + today() + ' · ' + (p.d === p.n ? 'خلصت خطة النهاردة ✓' : 'فاضل ' + (p.n - p.d) + ' ' + (p.n - p.d === 1 ? 'خطوة' : 'خطوات')) + '</div>'
+  return vWeek() + '<div class="card"><h2>خطة النهاردة</h2><div class="mut">' + today() + ' · ' + (p.d === p.n ? 'خلصت خطة النهاردة ✓' : 'فاضل ' + (p.n - p.d) + ' ' + (p.n - p.d === 1 ? 'خطوة' : 'خطوات')) + '</div>'
     + '<div class="prog"><div style="width:' + p.pc + '%"></div></div><div class="mut">' + p.d + ' من ' + p.n + ' خطوات (' + p.pc + '%)</div>'
     + '<div class="stats"><div><b>' + st.streak + '</b><small>يوم ورا بعض</small></div><div><b>' + st.dueNow + '</b><small>مستحق للمراجعة</small></div><div><b>' + st.newItems + '</b><small>جديد النهاردة</small></div></div>'
     + '<button class="btn" data-act="dstart">' + (p.d === p.n ? 'ابدأ مراجعة زيادة' : 'كمّل من الخطوة اللي بعدها ←') + '</button>'
     + (p.d === p.n ? '<div class="note ok">النهاردة كملت. أي حاجة زيادة بتحسب لك برضه.</div>' : '')
-    + '<div class="mut" style="margin-top:8px">' + (isRevDay() ? 'النهاردة يوم مراجعة خفيف: مفيش جديد، راجع المستحق كله. لو فاضي خد قصة أو مقطع، وبكرة نبدأ أسبوع جديد.' : 'الترتيب مقصود: جديد ← مراجعة ← قواعد ← حوار ← قصة ← مقطع. لو مش فاضي لكل ده، اعمل أول خطوتين بس وهما الأهم.') + '</div></div>'
+    + '<div class="mut" style="margin-top:8px">' + (isRevDay() ? 'النهاردة يوم مراجعة خفيف: مفيش جديد، راجع المستحق كله. لو فاضي خد قصة أو مقطع، وبكرة نبدأ أسبوع جديد.' : 'الترتيب مقصود: جديد ← مراجعة ← استماع ← جمل ← كتابة ← قواعد ← حوار ← قصة ← مقطع. لو مش فاضي لكل ده، اعمل أول خطوتين بس وهما الأهم.') + '</div></div>'
     + '<div class="card"><h2>خطوات النهاردة</h2>' + L2.map(row).join('') + '<div class="mut" style="margin-top:10px">دوس على أي خطوة تروح لها.</div></div>'
     + '<div class="card"><h2>خطتك الكبيرة</h2><div class="mut">إنت في الخطوة ' + (cur + 1) + ' من ' + PLAN.length + ': <b>' + esc(cs.n) + '</b></div><div class="mut">' + esc(cs.d || '') + '</div><button class="btn sec" data-act="pstep" data-id="' + cur + '">افتح الخطوة دي</button><button class="btn sec" data-act="dtab" data-id="prog">شوف تقدمك كله</button></div>'
     + '<div class="card"><h2>ظبط الخطة</h2><div class="mut">جمل جديدة في اليوم</div><div class="seg">' + [10, 15, 20, 30].map(n => '<button data-act="dtgt" data-id="' + n + '" class="' + (t.bank === n ? 'on' : '') + '">' + n + '</button>').join('') + '</div>'
-    + '<div class="mut" style="margin-top:8px">الخطوات الاختيارية</div><div class="seg">' + [['lis', 'استماع'], ['gram', 'قواعد'], ['conv', 'حوار'], ['story', 'قصة'], ['clip', 'مقطع']].map(x => '<button data-act="dtog" data-id="' + x[0] + '" class="' + (t[x[0]] ? 'on' : '') + '">' + x[1] + '</button>').join('') + '</div></div>';
+    + '<div class="mut" style="margin-top:8px">الخطوات الاختيارية</div><div class="seg">' + [['lis', 'استماع'], ['wr', 'كتابة'], ['gram', 'قواعد'], ['conv', 'حوار'], ['story', 'قصة'], ['clip', 'مقطع']].map(x => '<button data-act="dtog" data-id="' + x[0] + '" class="' + (t[x[0]] ? 'on' : '') + '">' + x[1] + '</button>').join('') + '</div></div>';
 }
-const DAY3 = { new: 10, rev: 15, lis: 5 };
-let d3t = { k: '', end: 0, on: false, over: false };
-setInterval(() => {
-  if (!d3t.on) return;
-  const left = d3t.end - Date.now(), el = document.getElementById('tRem');
-  if (left <= 0) { d3t.on = false; d3t.over = true; render(); return; }
-  if (el) { const m = Math.floor(left / 60000), sc = Math.floor((left % 60000) / 1000); el.textContent = m + ':' + (sc < 10 ? '0' : '') + sc; }
-}, 1000);
-function day3Steps() {
-  const s = dayStats();
-  const out = [
-    { k: 'new', n: 'جديد', d: '٣ كلمات + جملتين جداد', got: Math.min(s.newItems, 5), tgt: 5, mins: DAY3.new },
-    { k: 'rev', n: 'مراجعة', d: '١٥ كارت بس من المستحق', got: Math.min(s.revN, 15), tgt: Math.min(s.due0 || 0, 15), mins: DAY3.rev },
-    { k: 'lis', n: 'استماع سريع', d: 'مقطع واحد من غير نص', got: Math.min(s.lisToday, 1), tgt: 1, mins: DAY3.lis }
-  ];
-  out.forEach(x => { x.done = x.tgt === 0 ? true : x.got >= x.tgt; });
-  return out;
-}
-const d3next = () => { const L2 = day3Steps(); return (L2.find(x => !x.done) || L2[L2.length - 1] || {}).k || 'new'; };
-function d3start(k) {
-  const x = day3Steps().find(y => y.k === k) || { mins: 10 };
-  d3t = { k: k, end: Date.now() + (x.mins || 10) * 60000, on: true, over: false };
-  render();
-  setTimeout(() => { dayGo(k); }, 60);
-}
-function d3strip() {
-  if (!d3t.on) return '';
-  const x = day3Steps().find(y => y.k === d3t.k) || {};
-  return '<div class="card" style="position:sticky;top:6px;z-index:9;display:flex;align-items:center;justify-content:space-between;gap:10px"><div>⏱ <b id="tRem">…</b> · ' + esc(x.n || '') + '</div><button class="btn del small" data-act="d3stop">وقف</button></div>';
-}
-function d3row(x, i) {
-  const run = d3t.on && d3t.k === x.k;
-  return '<div class="pstep ' + (x.done ? 'done' : (run ? 'now' : '')) + '"><div class="pnum">' + (x.done ? '✓' : (i + 1)) + '</div><div class="pbody">'
-    + '<div class="pname">' + esc(x.n) + ' <span style="color:var(--mut);font-weight:400">· ' + x.mins + ' دقايق</span></div>'
-    + '<div class="pmeta">' + esc(x.d) + ' · ' + x.got + '/' + (x.tgt || '—') + '</div>'
-    + '<div class="pbar"><div style="width:' + (x.tgt ? Math.min(100, Math.round(x.got * 100 / x.tgt)) : 100) + '%"></div></div>'
-    + '<button class="btn ' + (x.done ? 'sec ' : '') + 'small" data-act="d3go" data-id="' + x.k + '" style="margin-top:6px">' + (run ? 'شغال دلوقتي' : x.done ? 'افتح تاني' : 'ابدأ') + '</button>'
-    + '</div></div>';
-}
-function vDay3() {
-  const L2 = day3Steps(), doneN = L2.filter(x => x.done).length, all = doneN === L2.length;
-  const mins = L2.reduce((a, x) => a + (x.done ? 0 : x.mins), 0);
-  return '<div class="card"><h2>خطة النهاردة</h2>'
-    + '<div class="mut">' + (all ? 'خلصت النهاردة ✓' : '٣ خطوات · حوالي ' + mins + ' دقيقة') + ' · ' + doneN + ' من ' + L2.length + ' خلصوا</div>'
-    + '<div class="prog"><div style="width:' + Math.round(doneN * 100 / L2.length) + '%"></div></div>'
-    + (all ? '<div class="note ok">خلصت النهاردة ✓ اللي جاي اختياري. لو عندك وقت زيادة افتحه تحت.</div>'
-          : '<button class="btn" data-act="d3go" data-id="' + d3next() + '">ابدأ الخطوة اللي بعدها ←</button>')
-    + (d3t.over ? '<div class="mut">خلص وقت الخطوة. اللي عملته محسوب، والباقي بكرة.</div>' : '')
-    + '</div>'
-    + '<div class="card"><h2>الخطوات</h2>' + L2.map(d3row).join('') + '<div class="mut" style="margin-top:10px">كل خطوة بمؤقتها. لو الوقت خلص، اللي عملته محسوب وكمّل عادي.</div></div>';
-}
-function vDayAll() {
-  let h = vDay3() + '<button class="btn sec" data-act="dextra">' + (ui.extra ? '↑ اقفل الزيادة' : '＋ لو عندك وقت زيادة') + '</button>';
-  if (ui.extra) h += vDay() + vToday() + vStory();
-  return h;
-}
+function vDayAll() { return vDay() + vToday() + vStory(); }
 
 // ---------- القواعد: شرح بالمصري + أمثلة + تمرين من جمل التطبيق ----------
 const gIdx = () => window.GRAM || [];
@@ -823,9 +808,11 @@ function lisLoad() {
   if (window.LIS) return Promise.resolve(true);
   if (lisTried) return Promise.resolve(false);
   lisTried = true;
-  return new Promise(res => { const s = document.createElement('script'); s.src = 'lis.js?v=1'; s.onload = () => res(!!window.LIS); s.onerror = () => res(false); document.head.appendChild(s); });
+  return new Promise(res => { const s = document.createElement('script'); s.src = 'lis.js?v=2'; s.onload = () => res(!!window.LIS); s.onerror = () => res(false); document.head.appendChild(s); });
 }
 const lisFind = id => lisIdx().filter(x => x.id === id)[0];
+const lisSecs = c => Math.round(((c && c.s) || []).reduce((a, x) => a + String(x[0]).split(/\s+/).filter(Boolean).length, 0) / 2.6);
+const lisDur = c => { const t = lisSecs(c); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); };
 const lisRec = id => (S.lis || {})[id] || null;
 const LIS_LV = ['سهل', 'متوسط', 'متقدم', 'صعب'];
 const lisPct = r => (r && r.tot) ? Math.round(r.sc * 100 / r.tot) : 0;
@@ -895,8 +882,21 @@ async function lisPlay(from) {
   const c = lisFind(ui.lisId); if (!c) return;
   lisStop();
   const st = ui.lis || (ui.lis = {}), tok = ++lisTok;
-  st.playing = true; st.i = from || 0; st.t0 = Date.now(); st.err = '';
+  st.playing = true; st.i = from || 0; st.t0 = Date.now(); st.err = ''; st.whole = false;
   render();
+  const whole = c.s.map(x => x[0]).join(' ');
+  if (!from && whole.length <= 1500) {
+    st.whole = true; render();
+    const okW = await lisSay(whole);
+    if (tok !== lisTok || ui.lis !== st) return;
+    if (okW) {
+      st.playing = false; st.whole = false; st.i = c.s.length;
+      st.plays = (st.plays || 0) + 1;
+      st.sec = (st.sec || 0) + Math.max(1, Math.round((Date.now() - st.t0) / 1000));
+      st.done = true; render(); return;
+    }
+    st.whole = false;
+  }
   for (let k = st.i; k < c.s.length; k++) {
     if (tok !== lisTok || ui.lis !== st) return;
     st.i = k; render();
@@ -943,7 +943,7 @@ function vLis() {
     h += '<div class="phase">' + LIS_LV[lv] + ' (' + dn + ' من ' + list.length + ')</div>';
     list.forEach((c, i) => {
       const r = lisRec(c.id);
-      const meta = c.s.length + ' جملة · ' + c.q.length + ' أسئلة' + (r ? ' · جاوبت ' + r.sc + '/' + r.tot + (r.blind ? ' · سمعت من غير نص' : ' · بعد ما فتحت النص') : '');
+      const meta = c.s.length + ' جملة · ≈ ' + lisDur(c) + ' · ' + c.q.length + ' أسئلة' + (r ? ' · جاوبت ' + r.sc + '/' + r.tot + (r.blind ? ' · سمعت من غير نص' : ' · بعد ما فتحت النص') : '');
       h += '<div class="pstep ' + (r ? 'done' : '') + '" data-act="lisopen" data-id="' + c.id + '"><div class="pnum">' + (r ? '✓' : (i + 1)) + '</div><div class="pbody"><div class="pname">' + esc(c.n) + '</div><div class="pmeta">' + esc(meta) + '</div></div></div>';
     });
   }
@@ -962,9 +962,9 @@ function vLisOne(id) {
   const answeredN = Object.keys(st.ans).length;
   const open = st.done || !!rec;
   const showText = st.revealed || st.finished || (rec && rec.blind === false);
-  const prog = st.playing ? ('بيقرا الجملة ' + Math.min(st.i + 1, n) + ' من ' + n) : (st.done ? ('سمعت المقطع كامل' + (st.plays > 1 ? ' · ' + st.plays + ' مرات' : '')) : (st.i > 0 ? 'وقفت عند الجملة ' + Math.min(st.i + 1, n) : 'لسه ما سمعتوش'));
+  const prog = st.playing ? (st.whole ? 'بيقرا المقطع كله ورا بعضه' : ('بيقرا الجملة ' + Math.min(st.i + 1, n) + ' من ' + n)) : (st.done ? ('سمعت المقطع كامل' + (st.plays > 1 ? ' · ' + st.plays + ' مرات' : '')) : (st.i > 0 ? 'وقفت عند الجملة ' + Math.min(st.i + 1, n) : 'لسه ما سمعتوش'));
   let h = '<div class="card"><div class="row2"><button class="btn sec small" data-act="lisback">→ كل المقاطع</button></div><h2>' + esc(c.n) + '</h2>'
-    + '<div class="mut">' + LIS_LV[c.lv] + ' · ' + n + ' جملة · ' + tot + ' أسئلة' + (tp ? ' · موضوع: ' + esc(tp.n) : '') + '</div>'
+    + '<div class="mut">' + LIS_LV[c.lv] + ' · ' + n + ' جملة · ≈ ' + lisDur(c) + ' · ' + tot + ' أسئلة' + (tp ? ' · موضوع: ' + esc(tp.n) : '') + '</div>'
     + '<div class="mut">اسمع من غير نص. الأسئلة بتفتح بعد ما تسمع المقطع كامل مرة.</div></div>';
   h += '<div class="card"><h2>الاستماع</h2><div class="prog"><div style="width:' + Math.round(Math.min(st.i, n) * 100 / n) + '%"></div></div><div class="mut">' + esc(prog) + '</div>'
     + (st.playing ? '<button class="btn del" data-act="lisstop">⏸ وقف</button>' : '<button class="btn" data-act="lisplay">▶ ' + (st.done ? 'اسمع تاني من الأول' : 'اسمع المقطع') + '</button>')
@@ -973,7 +973,8 @@ function vLisOne(id) {
     + '<div class="mut" style="margin-top:8px">الصوت: ' + esc(ttsNameAr()) + ' — تغييره من تبويب الاستماع أو الإعدادات</div>'
     + '<button class="btn sec small" data-act="listts" style="margin-top:8px">🎧 اسمع عينة الصوت</button>'
     + (ui.ttsMsg ? '<div class="mut" style="margin-top:6px">' + esc(ui.ttsMsg) + '</div>' : '')
-    + (st.err ? '<div class="note">' + esc(st.err) + '</div>' : '') + '</div>';
+    + (st.err ? '<div class="note">' + esc(st.err) + '</div>' : '') + '</div>'
+    + '<div class="card"><h2>سجل المقطع كله</h2><div class="mut">بعد ما تسمع المقطع مرة أو مرتين، سجل نفسك وانت بتقراه كله ورا بعضه. التسجيل بقى طويل (لغاية ٣ دقايق) والتقييم بيقيس النطق والطلاقة على المقطع كامل.</div>' + recBlock('', c.s.map(x => x[0]).join(' ')) + '</div>';
   h += '<div class="card"><h2>أسئلة الفهم</h2>'
     + (!open ? '<div class="note">الأسئلة بتفتح بعد ما تسمع المقطع كامل. دوس «اسمع المقطع» فوق.</div>' : c.q.map((q, i) => {
       const a = st.ans[i];
@@ -996,11 +997,11 @@ function vLisOne(id) {
 }
 
 // ---------- views ----------
-const TABS = [['day', 'النهاردة'], ['rev', 'مراجعة'], ['lis', 'استماع'], ['bank', 'جمل'], ['gram', 'قواعد'], ['conv', 'حوارات'], ['clips', 'مقاطع'], ['lib', 'مكتبة'], ['prog', 'تقدمي'], ['me', 'إعدادات']];
+const TABS = [['day', 'النهاردة'], ['rev', 'مراجعة'], ['wr', 'كتابة'], ['lis', 'استماع'], ['bank', 'جمل'], ['gram', 'قواعد'], ['conv', 'حوارات'], ['clips', 'مقاطع'], ['lib', 'مكتبة'], ['prog', 'تقدمي'], ['me', 'إعدادات']];
 function nav() { $('#tabs').innerHTML = TABS.map(([k, n]) => `<button data-tab="${k}" class="${S.tab === k ? 'on' : ''}">${n}</button>`).join(''); }
 function wordCard(w, full) {
   return `<div class="wcard"><div class="wh"><div>${L(w.w)} <span class="kd">${KIND_AR[kindOf(w)]}</span>${kindOf(w) === 'word' ? ` <span class="mut">${esc(w.pos || '')}</span>` : ''}</div><div class="ar">${esc(w.ar || (w.enriched === false ? 'لسه من غير شرح' : ''))}</div></div>
-  ${full ? `<div class="wb">${(w.wsit || wSit(w.w)) ? `<div class="wsit">بتتقال فين: ${esc(w.wsit || wSit(w.w))}</div>` : ''}${(w.ex || []).filter(e => !(w.tx && Object.values(w.tx).indexOf(e) > -1)).map(e => `<div class="ex">${L(e)}</div>${exAr(w, e) ? `<div class="ar exar">${esc(exAr(w, e))}</div>${recBlock('', e)}` : ''}`).join('')}${w.ask ? `<div class="mut">إزاي تقولها:</div><div class="ex">${L(w.ask)}</div>` : ''}${w.work ? `<div class="note">💡 ${esc(w.work)}${w.reg ? ' (' + esc({ formal: 'رسمي', neutral: 'عادي', casual: 'غير رسمي', slang: 'عامية' }[w.reg] || w.reg) + ')' : ''}</div>` : ''}${(w.colloc || []).length ? `<div class="mut">بتيجي مع:</div><div class="chipsx">${w.colloc.map(c => `<span>${L(c)}</span>`).join('')}</div>` : ''}${w.tx ? `<div class="mut">إزاي بتتقال في كل حالة:</div><div class="txs">${[['الماضي', w.tx.pa], ['المضارع', w.tx.pr], ['المستقبل', w.tx.fu], ['سؤال', w.tx.qu], ['نفي', w.tx.ne], ['تعجب', w.tx.ex]].filter(x => x[1]).map(x => { const sv = (w.sx && w.sx[x[1]]) || exSit(x[1]); return `<div class="tx"><div class="txh"><span class="tt">${x[0]}</span>${sv ? `<span class="sit">${esc(sv)}</span>` : ''}</div><div class="ex">${L(x[1])}</div>${exAr(w, x[1]) ? `<div class="ar exar">${esc(exAr(w, x[1]))}</div>` : ''}${recBlock('', x[1])}</div>`; }).join('')}</div>` : ''}${((w.good || []).length || (w.bad || []).length) ? `<div class="mut">بتنفع مع مين:</div><div class="chipsx">${(w.good || []).map(c => `<span class="okc">✓ ${esc(c)}</span>`).join('')}${(w.bad || []).map(c => `<span class="noc">✕ ${esc(c)}</span>`).join('')}</div>` : ''}${recBlock('', w.w)}<button class="btn del small" data-act="delw" data-id="${w.id}">امسح</button></div>` : ''}</div>`;
+  ${full ? `<div class="wb">${(w.wsit || wSit(w.w)) ? `<div class="wsit">بتتقال فين: ${esc(w.wsit || wSit(w.w))}</div>` : ''}${(w.ex || []).filter(e => !EXWORK_RE.test(String(e)) && !(w.tx && Object.values(w.tx).indexOf(e) > -1)).map(e => `<div class="ex">${L(e)}</div>${exAr(w, e) ? `<div class="ar exar">${esc(exAr(w, e))}</div>${recBlock('', e)}` : ''}`).join('')}${w.ask ? `<div class="mut">إزاي تقولها:</div><div class="ex">${L(w.ask)}</div>` : ''}${w.work ? `<div class="note">💡 ${esc(w.work)}${w.reg ? ' (' + esc({ formal: 'رسمي', neutral: 'عادي', casual: 'غير رسمي', slang: 'عامية' }[w.reg] || w.reg) + ')' : ''}</div>` : ''}${(w.colloc || []).length ? `<div class="mut">بتيجي مع:</div><div class="chipsx">${w.colloc.map(c => `<span>${L(c)}</span>`).join('')}</div>` : ''}${w.tx ? `<div class="mut">إزاي بتتقال في كل حالة:</div><div class="txs">${[['الماضي', w.tx.pa], ['المضارع', w.tx.pr], ['المستقبل', w.tx.fu], ['سؤال', w.tx.qu], ['نفي', w.tx.ne], ['تعجب', w.tx.ex]].filter(x => x[1]).map(x => { const sv = (w.sx && w.sx[x[1]]) || exSit(x[1]); return `<div class="tx"><div class="txh"><span class="tt">${x[0]}</span>${sv ? `<span class="sit">${esc(sv)}</span>` : ''}</div><div class="ex">${L(x[1])}</div>${exAr(w, x[1]) ? `<div class="ar exar">${esc(exAr(w, x[1]))}</div>` : ''}${recBlock('', x[1])}</div>`; }).join('')}</div>` : ''}${((w.good || []).length || (w.bad || []).length) ? `<div class="mut">بتنفع مع مين:</div><div class="chipsx">${(w.good || []).map(c => `<span class="okc">✓ ${esc(c)}</span>`).join('')}${(w.bad || []).map(c => `<span class="noc">✕ ${esc(c)}</span>`).join('')}</div>` : ''}${recBlock('', w.w)}<button class="btn del small" data-act="delw" data-id="${w.id}">امسح</button></div>` : ''}</div>`;
 }
 function sentCard(s, del) {
   return `<div class="sent"><div class="ex">${L(s.t)}</div><div class="ar">${esc(s.ar)}</div>${recBlock('', s.t)}${del ? `<button class="btn del small" data-act="dels" data-id="${s.id}">امسح</button>` : ''}</div>`;
@@ -1014,7 +1015,7 @@ function vToday() {
   const TL = themeList();
   const thRow = TL.length ? `<div class="mut">موضوع النهاردة: <b>${esc(curTh ? curTh.n : '')}</b>${dT.theme ? ' · انت اللي اخترته' : ' · بيتغير لوحده كل يوم'}</div><div class="seg thseg"><button data-act="th" data-id="" class="${dT.theme ? '' : 'on'}">تلقائي</button>${TL.map(t => `<button data-act="th" data-id="${t.id}" class="${dT.theme === t.id ? 'on' : ''}">${esc(t.n)}</button>`).join('')}</div>` : '';
   return `<div class="card"><h2>النهاردة</h2><div class="stats"><div><b>${S.words.filter(w => !isPhr(w)).length}</b><small>كلمة</small></div><div><b>${S.words.filter(isPhr).length}</b><small>عبارة</small></div><div><b>${S.sents.length}</b><small>جملة</small></div><div><b>${dn}</b><small>للمراجعة</small></div><div><b>${streak()}</b><small>يوم ورا بعض</small></div></div></div>
-  <div class="card"><h2>كلمات وعبارات وجمل اليوم</h2><div class="mut">كل يوم بالظبط: 3 كلمات + جملتين = 5 عناصر جديدة، وكل يوم موضوع واحد من مواضيع الحياة اليومية. بيتغيروا كل يوم، ومش هيكرر اللي عندك في المكتبة، ومش محتاج أي مفتاح.</div>${thRow}<button class="btn" data-act="gen" ${ui.busy ? 'disabled' : ''}>${ui.busy === 'gen' ? 'بجهز...' : 'هات كلمات وجمل النهاردة'}</button><div class="note" id="genMsg" ${ui.msg ? '' : 'hidden'}>${esc(ui.msg)}</div>
+  <div class="card"><h2>كلمات وعبارات وجمل اليوم</h2><div class="mut">كل يوم بالظبط: 5 كلمات + 5 عبارات (phrasal verbs وتعبيرات) + 5 جمل = 15 عنصر جديد، وكل يوم موضوع واحد من مواضيع الحياة اليومية. بيتغيروا كل يوم، ومش هيكرر اللي عندك في المكتبة، ومش محتاج أي مفتاح.</div>${thRow}<button class="btn" data-act="gen" ${ui.busy ? 'disabled' : ''}>${ui.busy === 'gen' ? 'بجهز...' : 'هات كلمات وجمل النهاردة'}</button><div class="note" id="genMsg" ${ui.msg ? '' : 'hidden'}>${esc(ui.msg)}</div>
   ${f ? `<div class="note ok">✓ اتحفظ في المكتبة: ${f.w} كلمة، ${f.p} عبارة، ${f.s} جملة.<div class="row2"><button class="btn sec small" data-act="tolib" data-id="all">افتح المكتبة</button></div></div>` : ''}</div>
   ${twW.length ? `<div class="card"><h2>كلمات اليوم (${twW.length})</h2><div class="mut">✓ محفوظة في المكتبة › كلمات</div>${twW.map(w => `<div class="it" data-act="open" data-id="${w.id}">${ui.open === w.id ? wordCard(w, true) : wordCard(w, false)}</div>`).join('')}</div>` : ''}
   ${twP.length ? `<div class="card"><h2>عبارات اليوم (${twP.length})</h2><div class="mut">✓ محفوظة في المكتبة › عبارات و phrasal verbs</div>${twP.map(w => `<div class="it" data-act="open" data-id="${w.id}">${ui.open === w.id ? wordCard(w, true) : wordCard(w, false)}</div>`).join('')}</div>` : ''}
@@ -1058,6 +1059,8 @@ function vMe() {
 
 // ---------- sentence bank (static, bundled, loaded per topic) ----------
 const LV = ['سهل', 'متوسط', 'متقدم', 'صعب'];
+const BKV = ['سهل', 'متوسط', 'صعب'];
+const BRG = ['عادي', 'رسمي ومهني', 'عامي'];
 window.BANKD = window.BANKD || {};
 const bIdx = () => window.BANKIDX || [];
 const bTotal = () => bIdx().reduce((a, t) => a + t.c, 0);
@@ -1068,23 +1071,23 @@ function bLoad(ids) {
   ids.forEach(i => bTried.add(i));
   return Promise.all(ids.filter(id => !window.BANKD[id]).map(id => new Promise(res => { const s = document.createElement('script'); const tp = bIdx().find(t => t.id === id); s.src = 'sents/' + id + '.js?v=' + (tp ? tp.c : 0); s.onload = s.onerror = () => res(); document.head.appendChild(s); })));
 }
-function bItems(id) { return (window.BANKD[id] || []).map((x, i) => ({ id: id + '-' + (i + 1), tp: id, en: x[0], ar: x[1], lv: x[2] || 0 })); }
+function bItems(id) { return (window.BANKD[id] || []).map((x, i) => ({ id: id + '-' + (i + 1), tp: id, en: x[0], ar: x[1], lv: x[2] || 0, reg: x[3] || 0 })); }
 const bCurIds = () => (ui.set && ui.set.length ? ui.set : (ui.bt === 'all' ? bIdx().map(t => t.id) : [ui.bt]));
 async function bShow() { const ids = bCurIds(); if (ids.some(i => !window.BANKD[i])) { ui.bload = true; render(); await bLoad(ids); ui.bload = false; } render(); }
 function vBank() {
   const tot = bTotal(), dn = bDone(), pc = tot ? Math.round(dn * 100 / tot) : 0, done = id => S.bank && S.bank[id];
   const ids = bCurIds();
   let list = []; ids.forEach(i => { list = list.concat(bItems(i)); });
-  list = list.filter(x => (ui.bl === 'all' || x.lv === +ui.bl) && (!ui.bn || !done(x.id)));
+  list = list.filter(x => (ui.bl === 'all' || x.lv === +ui.bl) && (ui.brg === 'all' || x.reg === +ui.brg) && (!ui.bn || !done(x.id)));
   const total = list.length; list = list.slice(0, 60);
   const opt = t => `<option value="${t.id}" ${ui.bt === t.id ? 'selected' : ''}>${t.n} (${bTopicDone(t.id)}/${t.c})</option>`;
   const tb = t => `<button data-act="bt" data-id="${t.id}" class="${ui.bt === t.id ? 'on' : ''}">${t.n}<small>${bTopicDone(t.id)}/${t.c}</small></button>`;
-  const life = bIdx().filter(t => !t.g), gram = bIdx().filter(t => t.g === 1), dlg = bIdx().filter(t => t.g === 2);
+  const life = bIdx().filter(t => !t.g), gram = bIdx().filter(t => t.g === 1), dlg = bIdx().filter(t => t.g === 2), slg = bIdx().filter(t => t.g === 3), frm = bIdx().filter(t => t.g === 4);
   return (ui.set && ui.set.length ? `<div class="card" style="border-color:#2dd4a755"><h2>${esc(ui.sname || 'خطوة')}</h2><div class="mut">${ui.set.length} موضوع · ${total} جملة في الخطوة. علّم على اللي حفظته، والخطة هتتقدم لوحدها.</div><div class="row2"><button class="btn sec small" data-act="pback">→ الخطة</button><button class="btn sec small" data-act="pall">كل المواضيع</button></div></div>` : '') + `<div class="card"><h2>${tot} جملة إنجليزي</h2><div class="mut">جمل جاهزة جوه التطبيق، من غير مفتاح. كل موضوع بيتحمل لما تفتحه وبعدها بيشتغل أوفلاين. اسمعها، سجل صوتك، وعلّم اللي حفظتها.</div>
   <div class="prog"><div style="width:${pc}%"></div></div><div class="mut">اتعلمت ${dn} من ${tot} (${pc}%)</div>
-  <div class="mut" style="margin-top:8px">الموضوع</div><select id="bsel" class="sel"><option value="all" ${ui.bt === 'all' ? 'selected' : ''}>كل المواضيع (${dn}/${tot})</option><optgroup label="حياة يومية (${life.length})">${life.map(opt).join('')}</optgroup><optgroup label="قواعد وتراكيب (${gram.length})">${gram.map(opt).join('')}</optgroup><optgroup label="حوارات قصيرة (${dlg.length})">${dlg.map(opt).join('')}</optgroup></select>
-  <div class="mut" style="margin-top:8px">المستوى</div><div class="seg">${[['all', 'الكل']].concat(LV.map((n, i) => [String(i), n])).map(([k, n]) => `<button data-act="bl" data-id="${k}" class="${String(ui.bl) === k ? 'on' : ''}">${n}</button>`).join('')}<button data-act="bn" class="${ui.bn ? 'on' : ''}">اللي لسه معلّمتهاش</button></div></div>
-  <div class="card"><h2>الجمل (${total})</h2>${ui.bload ? '<div class="mut">بحمّل الجمل...</div>' : list.length ? list.map(x => `<div class="bs ${done(x.id) ? 'dn' : ''}"><div class="bt">${L(x.en)}</div><div class="ar">${esc(x.ar)}</div><div class="mut">${LV[x.lv]}</div>${recBlock('', x.en)}<div class="row2"><button class="btn small ${done(x.id) ? '' : 'sec'}" data-act="bdone" data-id="${x.id}">${done(x.id) ? '✓ اتعلمتها' : 'علّم إني اتعلمتها'}</button><button class="btn sec small" data-act="bsave" data-id="${x.id}">＋ المكتبة</button></div></div>`).join('') + (total > 60 ? `<div class="mut">بيظهر أول 60. اختار مستوى أو فلتر تاني عشان تشوف الباقي.</div>` : '') : '<div class="mut">مفيش جمل بالاختيار ده.</div>'}</div>`;
+  <div class="mut" style="margin-top:8px">الموضوع</div><select id="bsel" class="sel"><option value="all" ${ui.bt === 'all' ? 'selected' : ''}>كل المواضيع (${dn}/${tot})</option><optgroup label="حياة يومية (${life.length})">${life.map(opt).join('')}</optgroup><optgroup label="قواعد وتراكيب (${gram.length})">${gram.map(opt).join('')}</optgroup><optgroup label="حوارات قصيرة (${dlg.length})">${dlg.map(opt).join('')}</optgroup><optgroup label="عامية وشارع (${slg.length})">${slg.map(opt).join('')}</optgroup><optgroup label="رسمي ومهني (${frm.length})">${frm.map(opt).join('')}</optgroup></select>
+  <div class="mut" style="margin-top:8px">المستوى</div><div class="seg">${[['all', 'الكل']].concat(BKV.map((n, i) => [String(i), n])).map(([k, n]) => `<button data-act="bl" data-id="${k}" class="${String(ui.bl) === k ? 'on' : ''}">${n}</button>`).join('')}<button data-act="bn" class="${ui.bn ? 'on' : ''}">اللي لسه معلّمتهاش</button></div><div class="mut" style="margin-top:8px">نوع الكلام</div><div class="seg">${['all','0','1','2'].map((k, i) => `<button data-act="brg" data-id="${k}" class="${String(ui.brg) === k ? 'on' : ''}">${i ? BRG[i - 1] : 'الكل'}</button>`).join('')}</div></div>
+  <div class="card"><h2>الجمل (${total})</h2>${ui.bload ? '<div class="mut">بحمّل الجمل...</div>' : list.length ? list.map(x => `<div class="bs ${done(x.id) ? 'dn' : ''}"><div class="bt">${L(x.en)}</div><div class="ar">${esc(x.ar)}</div><div class="mut">${BKV[x.lv]} · ${BRG[x.reg]}</div>${recBlock('', x.en)}<div class="row2"><button class="btn small ${done(x.id) ? '' : 'sec'}" data-act="bdone" data-id="${x.id}">${done(x.id) ? '✓ اتعلمتها' : 'علّم إني اتعلمتها'}</button><button class="btn sec small" data-act="bsave" data-id="${x.id}">＋ المكتبة</button></div></div>`).join('') + (total > 60 ? `<div class="mut">بيظهر أول 60. اختار مستوى أو فلتر تاني عشان تشوف الباقي.</div>` : '') : '<div class="mut">مفيش جمل بالاختيار ده.</div>'}</div>`;
 }
 // ---------- study plan (خطة) ----------
 const PH = ['المرحلة 1: الكلام اليومي الأساسي', 'المرحلة 2: توسّع في الحياة', 'المرحلة 3: القواعد والتراكيب'];
@@ -1360,10 +1363,253 @@ function vClipOne(id) {
     '<div class="card"><h2>جمل المقطع (' + segs.length + ')</h2><div class="mut">لكل جملة: اسمعها، قلّدها، سجل، وشوف النتيجة.</div></div>' + segHTML;
 }
 
+// ---------- الكتابة: تمارين إنتاج إنجليزي + تصحيح ----------
+const WRLV = ['مبتدئ', 'متوسط', 'متقدم'];
+const WRTASK = [
+  { id: 'me', lv: 0, n: 'عرّفني بنفسك', en: 'Write 3 to 5 sentences about yourself: your name, where you live, who you live with, and one thing you like doing.', ar: 'اكتب عن نفسك: اسمك، ساكن فين، عايش مع مين، وحاجة بتحب تعملها.', min: 25, hint: ['My name is …', 'I live in …', 'I live with my …', 'I like …'] },
+  { id: 'day', lv: 0, n: 'يومك العادي', en: 'Write 4 to 6 sentences about a normal day: what you do when you wake up, what you eat, and what you do at night.', ar: 'احكي يوم عادي من أول ما تصحى لحد ما تنام.', min: 30, hint: ['I wake up at …', 'First, I …', 'Then I …', 'At night I …'] },
+  { id: 'home', lv: 0, n: 'بيتك', en: 'Describe your home in 4 sentences: how many rooms, what is in your room, and what you like or do not like about it.', ar: 'اوصف بيتك: كام أوضة، إيه اللي في أوضتك، وإيه اللي بتحبه أو مش بتحبه فيه.', min: 30, hint: ['My home has …', 'In my room there is …', 'I like it because …'] },
+  { id: 'food', lv: 0, n: 'أكلتك المفضلة', en: 'Write about your favorite food: what it is, who cooks it, when you eat it, and why you like it.', ar: 'اكتب عن أكلك المفضل: إيه هو، مين بيعمله، بتاكله إمتى، وليه بتحبه.', min: 30, hint: ['My favorite food is …', 'My mother cooks …', 'I eat it on …', 'It tastes …'] },
+  { id: 'friend', lv: 0, n: 'صاحبك', en: 'Write 4 sentences about a friend: who he is, how you met, and what you do together.', ar: 'اكتب عن صاحبك: مين هو، اتعرفتوا على بعض إزاي، وبتعملوا إيه مع بعض.', min: 30, hint: ['My friend is …', 'We met at …', 'We usually …'] },
+  { id: 'shop', lv: 0, n: 'آخر حاجة اشتريتها', en: 'Write about the last thing you bought: what it was, where you bought it, how much it cost, and if you are happy with it.', ar: 'اكتب عن آخر حاجة اشتريتها: إيه هي، اشتريتها منين، بكام، وانت راضي عنها؟', min: 35, hint: ['Last week I bought …', 'It cost …', 'I am happy with it because …'] },
+  { id: 'weather', lv: 0, n: 'الجو النهاردة', en: 'Write 3 to 5 sentences about the weather today: how it is, what you are wearing, and what you will do because of it.', ar: 'اكتب عن الجو النهاردة: عامل إيه، لابس إيه، وهتعمل إيه بسببه.', min: 25, hint: ['Today it is …', 'It is very hot / cold', 'I am wearing …', 'So I will …'] },
+  { id: 'phone', lv: 0, n: 'الموبايل والتطبيقات', en: 'Write 4 sentences about your phone: which apps you use every day and what you use them for.', ar: 'اكتب عن موبايلك: إيه التطبيقات اللي بتستخدمها كل يوم وبتستخدمها في إيه.', min: 30, hint: ['I use … every day', 'I use it to …', 'My favorite app is …'] },
+  { id: 'invite', lv: 1, n: 'رسالة تعزم صاحبك', en: 'Write a WhatsApp message to a friend inviting him out this weekend. Say the day, the place, the time, and ask him to confirm.', ar: 'اكتب رسالة واتساب لصاحبك تعزمه تخرجوا الويك إند: اليوم، المكان، الساعة، واطلب منه يأكد.', min: 35, hint: ['Are you free on …?', 'Let us meet at …', 'Does 7 work for you?', 'Let me know'] },
+  { id: 'complain', lv: 1, n: 'شكوى في أوردر', en: 'You ordered something online and it arrived broken. Write a message to the shop: what you ordered, what is wrong, and what you want them to do.', ar: 'طلبت حاجة أونلاين ووصلت مكسورة. اكتب رسالة للمحل: طلبت إيه، إيه المشكلة، وعايزهم يعملوا إيه.', min: 40, hint: ['I ordered … on …', 'The problem is …', 'I would like a refund / a replacement', 'Please reply soon'] },
+  { id: 'story', lv: 1, n: 'حاجة حصلتلك', en: 'Tell a short story about something that happened to you last week: what happened first, then what happened, and how it ended.', ar: 'احكي حاجة حصلتلك الأسبوع اللي فات: إيه اللي حصل الأول، وبعدين، وخلصت إزاي.', min: 45, hint: ['Last week I was …', 'Suddenly …', 'After that …', 'In the end …'] },
+  { id: 'opinion', lv: 1, n: 'رأيك في حاجة', en: 'Write your opinion about living in a big city: two reasons for your opinion and one problem with it.', ar: 'اكتب رأيك في العيشة في مدينة كبيرة: سببين لرأيك ومشكلة واحدة فيها.', min: 45, hint: ['In my opinion …', 'First, …', 'Second, …', 'However, …'] },
+  { id: 'ask', lv: 1, n: 'تسأل عن سعر وتوصيل', en: 'Write a message to a shop asking about a product: the price, if delivery is available to your area, and how long it takes.', ar: 'اكتب رسالة لمحل تسأل عن منتج: السعر، التوصيل لمنطقتك، وكام يوم بياخد.', min: 40, hint: ['I would like to ask about …', 'How much is …?', 'Do you deliver to …?', 'How long does it take?'] },
+  { id: 'book', lv: 1, n: 'تحجز ميعاد', en: 'Write a message to book a table for four people on Friday at 8 PM. Ask if it is available and say you will arrive on time.', ar: 'اكتب رسالة تحجز ترابيزة لأربعة يوم الجمعة الساعة ٨. اسأل لو متاح وقول إنك هتوصل في الميعاد.', min: 35, hint: ['I would like to book …', 'for four people', 'Is 8 PM available?', 'Thank you'] },
+  { id: 'advice', lv: 1, n: 'نصيحة لصاحبك', en: 'A friend wants to learn English but says he has no time. Write him 3 pieces of advice and one thing he should start with today.', ar: 'صاحبك عايز يتعلم إنجليزي وبيقول مش عنده وقت. اكتبله ٣ نصايح وحاجة يبدأ بيها النهاردة.', min: 45, hint: ['You should …', 'Try to …', 'It helps if …', 'Start with …'] },
+  { id: 'compare', lv: 1, n: 'مقارنة بين حاجتين', en: 'Compare two things you know well, like two phones or two neighborhoods. Say what is better in each and which one you would choose.', ar: 'قارن بين حاجتين تعرفهم كويس، زي موبايلين أو منطقتين. قول إيه الأحسن في كل واحدة، وانت تختار أنهي.', min: 50, hint: ['X is cheaper than Y', 'Y is faster', 'The biggest difference is …', 'I would choose …'] },
+  { id: 'problem', lv: 2, n: 'مشكلة وحلها', en: 'Something broke at home, like the water or the internet. Describe the problem, what you did step by step, and how it was fixed.', ar: 'حاجة باظت في البيت، زي المية أو النت. اوصف المشكلة، عملت إيه خطوة خطوة، واتصلحت إزاي.', min: 60, hint: ['The problem started when …', 'First I checked …', 'Then I called …', 'In the end …'] },
+  { id: 'sorry', lv: 2, n: 'اعتذار وتأجيل ميعاد', en: 'You missed an appointment. Write a message apologizing, explaining briefly why, and asking for a new time.', ar: 'فاتك ميعاد. اكتب رسالة تعتذر، تشرح باختصار السبب، وتطلب ميعاد جديد.', min: 45, hint: ['I am really sorry that …', 'The reason is …', 'Could we move it to …?', 'Thanks for understanding'] },
+  { id: 'scene', lv: 2, n: 'اوصف مشهد', en: 'Describe a scene you saw today in 6 sentences: the place, the people, what they were doing, the sounds, and how it made you feel.', ar: 'اوصف مشهد شفته النهاردة في ٦ جمل: المكان، الناس، بيعملوا إيه، الأصوات، وحسست بإيه.', min: 60, hint: ['I was walking …', 'There were …', 'They were …', 'It made me feel …'] },
+  { id: 'other', lv: 2, n: 'الرأي التاني', en: 'Pick something you disagree with, like people saying learning English needs a lot of money. Write the opposite opinion and support it with two examples.', ar: 'اختار حاجة بتختلف معاها، زي إن تعلم الإنجليزي محتاج فلوس كتير. اكتب الرأي التاني وادعمه بمثالين.', min: 60, hint: ['Some people say …', 'I do not agree because …', 'For example …', 'That is why …'] },
+  { id: 'week', lv: 2, n: 'خطة أسبوعك', en: 'Write your plan for next week: three things you will do, when you will do them, and why they matter to you.', ar: 'اكتب خطتك للأسبوع الجاي: ٣ حاجات هتعملها، هتعملها إمتى، وليه مهمة ليك.', min: 55, hint: ['Next week I am going to …', 'On Monday I will …', 'This matters because …'] },
+  { id: 'culture', lv: 2, n: 'فرق في العادات', en: 'Write about one habit in Egypt that visitors from another country might not understand, and explain it in a friendly way.', ar: 'اكتب عن عادة في مصر يمكن حد من بره مايفهمهاش، واشرحها بطريقة ودودة.', min: 60, hint: ['In Egypt, people usually …', 'Visitors may think …', 'The reason is …'] },
+  { id: 'formal', lv: 2, n: 'رسالة رسمية', en: 'Write a short formal message to a company: say who you are, what the problem is, what you already tried, and what you expect from them.', ar: 'اكتب رسالة رسمية قصيرة لشركة: انت مين، المشكلة إيه، جربت إيه، ومستني منهم إيه.', min: 60, hint: ['Dear Sir or Madam,', 'I am writing about …', 'I have already …', 'I would appreciate …'] },
+  { id: 'review', lv: 2, n: 'رأيك في فيلم أو مسلسل', en: 'Write about a film or series you watched: what it is about, what you liked, what you did not like, and whether you recommend it.', ar: 'اكتب عن فيلم أو مسلسل شفته: عن إيه، عجبك إيه، مش عجبك إيه، وترشحه ولا لأ.', min: 60, hint: ['It is about …', 'What I liked most is …', 'The only problem is …', 'I recommend it if …'] }
+];
+const wrAll = () => { const w = (S.wr = S.wr || {}); if (!w.tries) w.tries = []; if (!w.mist) w.mist = {}; if (!w.done) w.done = {}; return w; };
+const wrD = () => (S.wrDraft = S.wrDraft || { task: '', free: '' });
+const wrTodayN = () => ((wrAll().done || {})[today()] || 0);
+function wrDayNo() { const d = new Date(); return Math.floor((d - new Date(d.getFullYear(), 0, 0)) / 86400000) + d.getFullYear() * 400; }
+function wrDaily() {
+  const w = wrAll();
+  if (w.td === today() && w.tid) { const t = WRTASK.find(x => x.id === w.tid); if (t) return t; }
+  return WRTASK[wrDayNo() % WRTASK.length];
+}
+function wrNext() {
+  const w = wrAll(), cur = wrDaily();
+  const i = WRTASK.findIndex(x => x.id === cur.id);
+  const t = WRTASK[(i + 1 + WRTASK.length) % WRTASK.length];
+  w.td = today(); w.tid = t.id; save(); render();
+}
+const wrWords = t => String(t || '').trim().split(/\s+/).filter(Boolean).length;
+const wrScoreCls = n => n >= 80 ? 'good' : n >= 60 ? 'mid' : 'bad';
+function wrAvg() { const T = wrAll().tries || []; if (!T.length) return 0; return Math.round(T.reduce((a, x) => a + (x.score || 0), 0) / T.length); }
+const wrMistN = () => Object.keys(wrAll().mist || {}).reduce((a, k) => a + (wrAll().mist[k].n || 0), 0);
+const MIST_AR = { grammar: 'قواعد', spelling: 'إملاء', word: 'اختيار كلمة', order: 'ترتيب الجملة', preposition: 'حرف جر', tense: 'زمن الفعل', article: 'a / an / the', punctuation: 'ترقيم' };
+const WR_SYS = SYS + ' You are correcting a learner\'s writing. Be warm and direct. Explain mistakes in simple Egyptian Arabic, never a literal translation. Keep his own words and level: fix only real mistakes, do not rewrite correct sentences and do not add new ideas.';
+
+function vWrAll() {
+  if (ui.wrv === 'book') return vWrBook();
+  if (ui.wrv === 'mist') return vWrMist();
+  if (ui.wrv === 'one') return vWrOne();
+  const w = wrAll(), T = w.tries || [], t = wrDaily(), D = wrD();
+  const last = (ui.wrLast && T.find(x => x.id === ui.wrLast)) || null;
+  const lastFree = (ui.wrLastFree && T.find(x => x.id === ui.wrLastFree)) || null;
+  const avg = wrAvg();
+  const hint = (t.hint || []).map(x => '<span dir="ltr">' + esc(x) + '</span>').join('');
+  let h = '<div class="card"><h2>تمارين الكتابة</h2><div class="mut">هنا بتكتب إنجليزي بنفسك، والتصحيح بيقولك إيه الغلط وليه، بالمصري. كل تمرين بيتسجل، والأخطاء بتتلم عشان تعرف إيه اللي بيتكرر منك.</div>'
+    + '<div class="stats"><div><b>' + T.length + '</b><small>تمرين مصحح</small></div><div><b>' + (avg ? avg + '%' : '—') + '</b><small>متوسط درجتك</small></div><div><b>' + wrMistN() + '</b><small>غلطة متسجلة</small></div></div>'
+    + '<div class="row2"><button class="btn sec small" data-act="wrbook">كتابتي السابقة</button><button class="btn sec small" data-act="wrmist">أخطائي</button></div></div>';
+
+  h += '<div class="card"><h2>تمرين النهاردة</h2><div class="mut">' + esc(WRLV[t.lv]) + ' · لازم ' + t.min + ' كلمة على الأقل</div>'
+    + '<div class="ex st" style="margin-top:8px"><b>' + esc(t.n) + '</b><div dir="ltr" style="text-align:left;margin-top:6px">' + esc(t.en) + '</div></div>'
+    + '<div class="ar">' + esc(t.ar) + '</div>'
+    + (hint ? '<div class="chipsx">' + hint + '</div>' : '')
+    + '<label class="f">اكتب هنا بالإنجليزي</label><textarea id="wrTask" data-wr="task" dir="ltr" rows="6" placeholder="Write in English here…">' + esc(D.task || '') + '</textarea>'
+    + '<div class="mut" id="wrTaskN">' + wrWords(D.task) + ' كلمة</div>'
+    + '<button class="btn" data-act="wrfix" data-id="task">صحّح كتابتي</button>'
+    + '<button class="btn sec small" data-act="wrnext" style="margin-top:8px">تمرين تاني</button>'
+    + '<div class="mut" id="wrMsg"></div>'
+    + (last ? wrFbHTML(last) : '')
+    + '</div>';
+
+  h += vWrDrillCard();
+
+  h += '<div class="card"><h2>اكتب براحتك</h2><div class="mut">اكتب أي حاجة عايز تقولها بالإنجليزي: رسالة، رأي، يومك. هصححهالك زي التمرين.</div>'
+    + '<textarea id="wrFree" data-wr="free" dir="ltr" rows="5" placeholder="Write anything in English…">' + esc(D.free || '') + '</textarea>'
+    + '<div class="mut" id="wrFreeN">' + wrWords(D.free) + ' كلمة</div>'
+    + '<button class="btn sec" data-act="wrfix" data-id="free">صحّح اللي كتبته</button>'
+    + '<div class="mut" id="wrMsg2"></div>'
+    + (lastFree ? wrFbHTML(lastFree) : '')
+    + '</div>';
+  return h;
+}
+
+function wrFbHTML(x) {
+  const r = x.res || {}, ms = Array.isArray(r.mistakes) ? r.mistakes : [];
+  const fixed = String(r.fixed || '');
+  const better = String(r.better || '');
+  const tips = Array.isArray(r.tips) ? r.tips : [];
+  const sc = Math.max(0, Math.min(100, Math.round(+(r.score != null ? r.score : x.score) || 0)));
+  return '<div class="assess"><div class="scores"><div class="sc ' + wrScoreCls(sc) + '"><b>' + sc + '</b><small>تقدير</small></div>'
+    + '<div class="sc"><b>' + wrWords(x.text) + '</b><small>كلمة كتبتها</small></div>'
+    + '<div class="sc ' + (ms.length ? 'mid' : 'good') + '"><b>' + ms.length + '</b><small>غلطة</small></div></div>'
+    + (fixed ? '<div class="note"><b>التصحيح:</b><div dir="ltr" style="text-align:left;margin-top:6px">' + esc(fixed) + '</div><button class="btn sec small" data-act="say" data-t="' + esc(fixed) + '" style="margin-top:8px">🔊 اسمعها</button></div>' : '')
+    + (ms.length ? '<div class="note"><b>الغلطات واحدة واحدة:</b>' + ms.map(m => '<div class="sent"><div class="missw" dir="ltr" style="text-align:left">' + esc(m.wrong || '') + '</div><div class="okw" dir="ltr" style="text-align:left">' + esc(m.right || '') + '</div><div class="mut">' + esc(m.why || '') + (m.type && MIST_AR[m.type] ? ' · ' + MIST_AR[m.type] : '') + '</div></div>').join('') + '</div>' : '<div class="note ok">مفيش غلطات في الكتابة دي. كويس.</div>')
+    + (better ? '<div class="note"><b>نسخة أحسن (نفس مستواك):</b><div dir="ltr" style="text-align:left;margin-top:6px">' + esc(better) + '</div><button class="btn sec small" data-act="say" data-t="' + esc(better) + '" style="margin-top:8px">🔊 اسمعها</button></div>' : '')
+    + (tips.length ? '<div class="note"><b>ركز على:</b><br>' + tips.map(t => esc(t)).join('<br>') + '</div>' : '')
+    + (r.next ? '<div class="mut">' + esc(r.next) + '</div>' : '')
+    + '<div class="mut">التصحيح من Gemini على مفتاحك، تقدير تقريبي وممكن يفوّت حاجة.</div></div>';
+}
+
+function vWrBook() {
+  const T = (wrAll().tries || []).slice().reverse();
+  return '<div class="card"><div class="row2"><button class="btn sec small" data-act="wrback">→ الكتابة</button></div><h2>كتابتي السابقة</h2><div class="mut">' + T.length + ' تمرين محفوظ على الموبايل.</div>'
+    + (T.length ? T.slice(0, 60).map(x => '<div class="it" data-act="wropen" data-id="' + x.id + '"><div class="wh"><div class="en" dir="ltr" style="text-align:left;font-weight:700">' + esc((x.text || '').slice(0, 70)) + ((x.text || '').length > 70 ? '…' : '') + '</div><span class="chip">' + Math.round(x.score || 0) + '</span></div><div class="mut">' + esc(x.d) + ' · ' + esc(x.title || '') + ' · ' + (((x.res || {}).mistakes || []).length) + ' غلطة</div></div>').join('') : '<div class="mut">لسه مفيش. ابدأ بتمرين النهاردة.</div>') + '</div>';
+}
+function vWrOne() {
+  const x = (wrAll().tries || []).find(z => z.id === ui.wrOne);
+  if (!x) { ui.wrv = null; return vWrAll(); }
+  return '<div class="card"><div class="row2"><button class="btn sec small" data-act="wrbook">→ كتابتي السابقة</button></div><h2>' + esc(x.title || 'كتابة') + '</h2><div class="mut">' + esc(x.d) + '</div><div class="note"><b>اللي كتبته:</b><div dir="ltr" style="text-align:left;margin-top:6px">' + esc(x.text) + '</div></div>' + wrFbHTML(x) + '</div>';
+}
+function vWrMist() {
+  const M = wrAll().mist || {}, ks = Object.keys(M).sort((a, b) => (M[b].n || 0) - (M[a].n || 0));
+  return '<div class="card"><div class="row2"><button class="btn sec small" data-act="wrback">→ الكتابة</button></div><h2>أخطائي</h2><div class="mut">الأخطاء اللي بتتكرر في كتابتك، من الأكتر للأقل. شوف اللي بيتكرر وركز عليه.</div>'
+    + (ks.length ? ks.map(k => '<div class="sent"><div class="wh"><div><b>' + esc(MIST_AR[k] || k) + '</b></div><span class="chip">' + (M[k].n || 0) + ' مرة</span></div>' + (M[k].ex || []).slice(0, 3).map(e => '<div class="mut"><span class="missw" dir="ltr">' + esc(e[0] || '') + '</span> → <span class="okw" dir="ltr">' + esc(e[1] || '') + '</span></div>').join('') + '</div>').join('') : '<div class="mut">لسه مفيش أخطاء مسجلة.</div>') + '</div>';
+}
+
+// --- تمرين الجملة: عربي إلى إنجليزي، مقارنة محلية الأول وبعدين جيمناي لو محتاج ---
+const wrNorm = s => String(s || '').toLowerCase().replace(/[.,!?;:"'’‘`()\-—–]/g, ' ').replace(/\s+/g, ' ').trim();
+function vWrDrillCard() {
+  const D = S.wrDr;
+  if (!D || D.d !== today()) {
+    return '<div class="card"><h2>جملة بالإنجليزي</h2><div class="mut">٥ جمل بالمصري، وانت تكتبهم بالإنجليزي. تصحيح فوري، ومن غير مفتاح لو كتبتها زي الجملة الأصلية.</div><button class="btn sec" data-act="wrdrnew">ابدأ ٥ جمل</button></div>';
+  }
+  const res = D.res || null;
+  let h = '<div class="card"><h2>جملة بالإنجليزي</h2><div class="mut">اكتب كل جملة بالإنجليزي في الخانة اللي تحتها.</div>';
+  D.q.forEach((q, i) => {
+    const r = res && res[i];
+    const a = (D.a || {})[i] || '';
+    h += '<div class="sent"><div class="ar">' + esc(q.ar) + '</div>'
+      + '<textarea data-wrd="' + i + '" dir="ltr" rows="2" placeholder="In English…" style="margin-top:6px">' + esc(a) + '</textarea>'
+      + (r ? (r.ok ? '<div class="okc">صح ✓</div>' : '<div class="noc">محتاجة تصليح</div>')
+        + '<div class="mut" dir="ltr" style="text-align:left">' + esc(r.right || q.en) + '</div>'
+        + (r.why ? '<div class="mut">' + esc(r.why) + '</div>' : '') : '')
+      + '</div>';
+  });
+  h += '<button class="btn" data-act="wrdrfix">صحّح الجمل</button><button class="btn sec small" data-act="wrdrnew" style="margin-top:8px">٥ جمل جداد</button><div class="mut" id="wrDrMsg"></div></div>';
+  return h;
+}
+async function wrDrNew() {
+  const msg = document.getElementById('wrDrMsg');
+  const idx = (window.BANKIDX || []).filter(t => !t.g && WORK_TOPICS.indexOf(t.id) < 0);
+  const pick = [];
+  const tps = idx.slice();
+  for (let i = 0; i < 14 && pick.length < 5 && tps.length; i++) {
+    const t = tps.splice(Math.floor(Math.random() * tps.length), 1)[0];
+    if (!window.BANKD[t.id]) { try { await bLoad([t.id]); } catch (e) { } }
+    const rows = (window.BANKD[t.id] || []).filter(x => x && x[0] && x[1] && String(x[0]).split(' ').length >= 4);
+    if (!rows.length) continue;
+    const r = rows[Math.floor(Math.random() * rows.length)];
+    pick.push({ en: r[0], ar: r[1] });
+  }
+  if (!pick.length) { if (msg) msg.textContent = 'مش قادر أجيب جمل دلوقتي. جرب تاني.'; return; }
+  S.wrDr = { d: today(), q: pick, a: {}, res: null };
+  save(); render(); window.scrollTo(0, 0);
+}
+async function wrDrFix() {
+  const D = S.wrDr; if (!D) return;
+  const msg = document.getElementById('wrDrMsg');
+  if (msg) msg.textContent = 'بصحح...';
+  const res = {}, todo = [];
+  D.q.forEach((q, i) => {
+    const his = String((D.a || {})[i] || '').trim();
+    if (!his) { res[i] = { ok: false, right: q.en, why: 'مكتبتهاش. جرب تكتبها.' }; return; }
+    if (wrNorm(his) === wrNorm(q.en)) { res[i] = { ok: true, right: q.en, why: '' }; return; }
+    todo.push({ i: i, ar: q.ar, target: q.en, his: his });
+  });
+  if (todo.length) {
+    const p = 'The learner is an Egyptian Arabic speaker learning everyday American English. For each item he was shown an Egyptian Arabic sentence and had to write it in English. His answer is "his", and "target" is one correct English version. Judge only if his English means the same thing and is correct. If his answer is also correct, ok=true and right should be his own sentence (tidied only if it has a real mistake). If it is wrong, ok=false, right = the best short natural English version, and why = one short tip in Egyptian Arabic (what was wrong, in one line). Reply ONLY with JSON {"items":[{"i":0,"ok":true,"right":"","why":""}]}\n\n' + JSON.stringify(todo);
+    try {
+      const r = await gemini(p, WR_SYS);
+      (r.items || []).forEach(z => {
+        const i = +z.i;
+        if (!isFinite(i) || !D.q[i]) return;
+        res[i] = { ok: !!z.ok, right: z.right || D.q[i].en, why: z.why || '' };
+      });
+    } catch (e) { if (msg) msg.textContent = aiErr(e); return; }
+  }
+  D.q.forEach((q, i) => { if (!res[i]) res[i] = { ok: false, right: q.en, why: '' }; });
+  D.res = res;
+  wrAll().done[today()] = wrTodayN() + 1;
+  save(); render(); window.scrollTo(0, 0);
+}
+
+async function wrFix(kind) {
+  const t = kind === 'free' ? null : wrDaily();
+  const txt = String(wrD()[kind] || '').trim();
+  const msg = document.getElementById(kind === 'free' ? 'wrMsg2' : 'wrMsg');
+  if (!txt) { if (msg) msg.textContent = 'اكتب حاجة الأول.'; return; }
+  if (wrWords(txt) < 3) { if (msg) msg.textContent = 'اكتب جملة كاملة على الأقل.'; return; }
+  if (msg) msg.textContent = 'بصحح...';
+  const p = 'Task the learner was given: ' + (t ? '"' + t.en + '" (level: ' + WRLV[t.lv] + ')' : 'free writing, he writes whatever he wants') + '.\nWhat he wrote:\n"""' + txt + '"""\n'
+    + 'Give: score 0-100 (how correct and clear it is), level (beginner|intermediate|advanced), fixed (his own text with only real mistakes fixed, keep his words and style, do not add ideas), mistakes (every real mistake: wrong = his exact words, right = the fix, why = one short line in simple Egyptian Arabic saying what was wrong and the rule, type = grammar|spelling|word|order|preposition|tense|article|punctuation), better (one more natural American version of the whole text at the same level, not harder, not longer), tips (2 or 3 short tips in Egyptian Arabic), next (one short line in Egyptian Arabic: what to practice next).\n'
+    + 'Reply ONLY with JSON: {"score":0,"level":"beginner","fixed":"","mistakes":[{"wrong":"","right":"","why":"","type":"grammar"}],"better":"","tips":["",""],"next":""}';
+  let r;
+  try { r = await gemini(p, WR_SYS); }
+  catch (e) { if (msg) msg.textContent = aiErr(e); return; }
+  const W = wrAll();
+  const x = { id: 'w' + Date.now().toString(36), d: today(), at: Date.now(), title: t ? t.n : 'كتابة حرة', taskId: t ? t.id : '', text: txt, score: Math.round(+r.score || 0), res: { fixed: r.fixed || '', mistakes: Array.isArray(r.mistakes) ? r.mistakes : [], better: r.better || '', tips: Array.isArray(r.tips) ? r.tips : [], next: r.next || '' } };
+  W.tries = (W.tries || []).concat([x]);
+  if (W.tries.length > 200) W.tries = W.tries.slice(-200);
+  x.res.mistakes.forEach(m => {
+    const k = String(m.type || 'grammar').toLowerCase().trim();
+    if (!MIST_AR[k]) return;
+    W.mist = W.mist || {};
+    W.mist[k] = W.mist[k] || { n: 0, ex: [] };
+    W.mist[k].n++;
+    if (m.wrong && m.right) { W.mist[k].ex = W.mist[k].ex || []; W.mist[k].ex.unshift([m.wrong, m.right]); W.mist[k].ex = W.mist[k].ex.slice(0, 4); }
+  });
+  W.done[today()] = wrTodayN() + 1;
+  wrD()[kind] = '';
+  if (kind === 'free') ui.wrLastFree = x.id; else ui.wrLast = x.id;
+  save(); render(); window.scrollTo(0, 0);
+}
+
+document.addEventListener('input', e => {
+  const t = e.target;
+  if (t.dataset && t.dataset.wr) {
+    wrD()[t.dataset.wr] = t.value;
+    const n = document.getElementById(t.dataset.wr === 'free' ? 'wrFreeN' : 'wrTaskN');
+    if (n) n.textContent = wrWords(t.value) + ' كلمة';
+    clearTimeout(window.__wrS); window.__wrS = setTimeout(() => { try { save(); } catch (x) { } }, 900);
+    return;
+  }
+  if (t.dataset && t.dataset.wrd != null) { if (S.wrDr) { S.wrDr.a = S.wrDr.a || {}; S.wrDr.a[t.dataset.wrd] = t.value; } }
+});
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-act]'); if (!b) return;
+  const a = b.dataset.act;
+  if (a === 'wrfix') { wrFix(b.dataset.id === 'free' ? 'free' : 'task'); return; }
+  if (a === 'wrnext') { wrNext(); return; }
+  if (a === 'wrbook') { ui.wrv = 'book'; render(); window.scrollTo(0, 0); return; }
+  if (a === 'wrmist') { ui.wrv = 'mist'; render(); window.scrollTo(0, 0); return; }
+  if (a === 'wrback') { ui.wrv = null; ui.wrOne = null; render(); window.scrollTo(0, 0); return; }
+  if (a === 'wropen') { ui.wrOne = b.dataset.id; ui.wrv = 'one'; render(); window.scrollTo(0, 0); return; }
+  if (a === 'wrdrnew') { wrDrNew(); return; }
+  if (a === 'wrdrfix') { wrDrFix(); return; }
+});
+
 function render() {
   nav(); $('#hdrDate').textContent = today();
+  if (!exFixDone && (S.tab === 'rev' || S.tab === 'lib')) { if (window.THEMES) exFix(); else themeLoad().then(() => { exFix(); render(); }); }
   if (S.tab === 'bank' && !ui.bload) { const need = bCurIds().filter(i => !window.BANKD[i] && !bTried.has(i)); if (need.length) setTimeout(bShow, 0); }
-  $('#app').innerHTML = d3strip() + ({ day: vDayAll, plan: vPlan, today: vToday, lib: vLib, bank: vBank, conv: vConv, clips: vClips, rev: vRev, lis: vLis, gram: vGram, prog: vProg, story: vStory, me: vMe }[S.tab]() || vDayAll());
+  $('#app').innerHTML = { day: vDayAll, plan: vPlan, today: vToday, lib: vLib, bank: vBank, conv: vConv, clips: vClips, rev: vRev, lis: vLis, gram: vGram, prog: vProg, story: vStory, wr: vWrAll, me: vMe }[S.tab]() || vDayAll();
   if (S.tab === 'clips' && ui.cl) { const c = clFind(ui.cl); if (c && c.vid) ytMount(c.vid); }
 }
 
@@ -1477,15 +1723,15 @@ async function genDaily(forceTheme) {
       let pw = [], pp = [], ps = [];
       if (th) {
         day.theme = th.id;
-        pw = pickN(th.w, dayN * 5, 3, usedW).map(x => x[0]);
-        pp = [];
-        ps = await pickSents(th.t || [], dayN, usedS, 2);
+        pw = pickN(th.w, dayN * 5, 5, usedW).map(x => x[0]);
+        pp = pickN(th.p, dayN * 7, 5, usedW).map(x => x[0]);
+        ps = await pickSents(th.t || [], dayN, usedS, 5);
       } else {
         if (!(D.w || []).length || !(D.p || []).length) throw new Error('EMPTY');
         day.theme = '';
-        pw = pickN(D.w, dayN * 5, 3, usedW).map(x => x[0]);
-        pp = [];
-        ps = await pickSents(null, dayN, usedS, 2);
+        pw = pickN(D.w, dayN * 5, 5, usedW).map(x => x[0]);
+        pp = pickN(D.p, dayN * 7, 5, usedW).map(x => x[0]);
+        ps = await pickSents(null, dayN, usedS, 5);
       }
       day.pack = { th: day.theme || '', w: pw, p: pp, s: ps };
       save();
@@ -1629,6 +1875,23 @@ document.addEventListener('click', async e => {
   if (act === 'clrec') { const c = clFind(ui.cl), sg = (c && c.segs || []).filter(x => x.id === t.dataset.id)[0]; if (!sg) return; const box = t.closest('.clbox'), say = box.querySelector('.clsay'), res = box.querySelector('.clres'); if (!clMicSupported()) { say.textContent = 'المتصفح ده مش بيدعم التعرف على الكلام. استخدم «قيّم بالذكاء الاصطناعي» أو جرب كروم.'; return; } t.disabled = true; t.textContent = '🎙 بتكلم...'; say.textContent = 'اتكلم دلوقتي بصوت واضح.'; try { const txt = await clListen(); res.innerHTML = clResultHTML(sg.en, txt); say.textContent = ''; } catch (err) { say.textContent = clErr(err); } t.disabled = false; t.textContent = '🎙 سجل وقيّم'; return; }
   if (act === 'clgem') { const c = clFind(ui.cl), sg = (c && c.segs || []).filter(x => x.id === t.dataset.id)[0]; if (!sg) return; const box = t.closest('.clbox'), say = box.querySelector('.clsay'), res = box.querySelector('.clres'); if (!rec) { try { await startRec(); } catch (err) { say.textContent = aiErr(err); return; } t.textContent = '⏹ وقف'; say.textContent = 'بسجل... اقرا الجملة وبعدين دوس وقف.'; return; } t.disabled = true; t.textContent = '...'; say.textContent = 'بحلل نطقك...'; try { const blob = await stopRec(); const nb = await assess(blob, sg.en); res.innerHTML = nb.gem ? renderGem(nb.gem) : renderAssess(nb); say.textContent = ''; } catch (err) { say.textContent = aiErr(err); } t.disabled = false; t.textContent = 'قيّم بالذكاء الاصطناعي'; return; }
   if (act === 'bl') { ui.bl = t.dataset.id; bShow(); window.scrollTo(0, 0); return; }
+  if (act === 'brg') {
+    ui.brg = t.dataset.id;
+    const ids = bCurIds();
+    const has = ui.brg === 'all' || ids.some(i => (window.BANKD[i] || []).some(x => (x[3] || 0) === +ui.brg));
+    if (!has) {
+      const g = ui.brg === '2' ? 3 : (ui.brg === '1' ? 4 : null);
+      const first = g ? bIdx().filter(t => t.g === g)[0] : null;
+      ui.set = null; ui.sname = ''; ui.bt = first ? first.id : 'all';
+    }
+    bShow(); window.scrollTo(0, 0); return;
+  }
+  if (act === 'wgenex') {
+    const w = (S.words || []).find(x => x.id === t.dataset.id); if (!w) return;
+    t.disabled = true; t.textContent = 'بجيب أمثلة...';
+    wGenEx(w).then(() => render()).catch(e => { t.disabled = false; t.textContent = aiErr(e); });
+    return;
+  }
   if (act === 'bn') { ui.bn = !ui.bn; bShow(); return; }
   if (act === 'bdone') { S.bank = S.bank || {}; if (S.bank[t.dataset.id]) delete S.bank[t.dataset.id]; else { S.bank[t.dataset.id] = today(); rvAdd('b:' + t.dataset.id, addDays(1), 0); } save(); const y = window.scrollY; render(); window.scrollTo(0, y); return; }
   if (act === 'bsave') { const x = bItems(t.dataset.id.replace(/-\d+$/, '')).find(z => z.id === t.dataset.id); if (x && !S.sents.some(s => s.t === x.en)) { S.sents.push({ id: uid(), t: x.en, ar: x.ar, added: today() }); save(); } t.textContent = '✓ في المكتبة'; return; }
@@ -1718,6 +1981,7 @@ function dayGo(k) {
   if (k === 'conv') { const w = wkGet(), wc = w.cv ? cIdx().filter(x => x.id === w.cv && !cDone(x.id))[0] : null; const cur = (S.plan && S.plan.cur) || 0; const c = wc || cIdx().find(x => x.s === cur && !cDone(x.id)) || cIdx().find(x => !cDone(x.id)); if (c) return cOpen(c.id); return goTab('conv'); }
   if (k === 'story') { ui.src = 'today'; return makeStory(); }
   if (k === 'clip') return goTab('clips');
+  if (k === 'wr') return goTab('wr');
   return goTab('day');
 }
 document.addEventListener('click', e => {
@@ -1740,9 +2004,6 @@ document.addEventListener('click', e => {
     render(); window.scrollTo(0, 0); return;
   }
   if (a === 'rvgo') { ui.rvq = null; render(); return; }
-  if (a === 'dextra') { ui.extra = !ui.extra; render(); return; }
-  if (a === 'd3go') { d3start(id); return; }
-  if (a === 'd3stop') { d3t.on = false; render(); return; }
   if (a === 'dgo') { dayGo(id); return; }
   if (a === 'dstart') { dayGo(dayNext()); return; }
   if (a === 'dtab') { goTab(id); return; }
