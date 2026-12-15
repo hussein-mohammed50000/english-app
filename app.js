@@ -526,7 +526,7 @@ function dayStats() {
 }
 function daySteps() {
   const s = dayStats(), t = dayT(), out = [], rd = isRevDay();
-  if (!rd) out.push({ k: 'new', n: 'جديد النهاردة', d: '٣ كلمات + جملتين من موضوع اليوم', got: Math.min(s.newItems, 5), tgt: 5 });
+  if (!rd) out.push({ k: 'new', n: 'جديد النهاردة', d: '٣ كلمات + عبارتين + ٥ جمل من موضوع اليوم', got: Math.min(s.newItems, 10), tgt: 10 });
   const rvT = rd ? (s.due0 || 0) : Math.min(s.due0 || 0, 15);
   out.push({ k: 'rev', n: rd ? 'مراجعة الأسبوع' : 'مراجعة المستحق', d: !s.due0 ? 'مفيش مستحق — لو حبيت راجع بدري' : rd ? ('يوم المراجعة الخفيف: المستحق كله (' + s.due0 + ') من غير جديد') : (s.due0 > 15 ? 'المستحق ' + s.due0 + ' — هدف النهاردة ١٥ كارت بس' : 'المستحق النهاردة ' + s.due0 + ' عنصر'), got: Math.min(s.revN, rvT), tgt: rvT });
   if (!rd && t.lis) out.push({ k: 'lis', n: 'مقطع استماع', d: 'اسمع من غير نص، وبعدين جاوب', got: Math.min(s.lisToday, 1), tgt: 1 });
@@ -672,7 +672,7 @@ function vDay() {
     + '<div class="card"><h2>ظبط الخطة</h2><div class="mut">جمل جديدة في اليوم</div><div class="seg">' + [10, 15, 20, 30].map(n => '<button data-act="dtgt" data-id="' + n + '" class="' + (t.bank === n ? 'on' : '') + '">' + n + '</button>').join('') + '</div>'
     + '<div class="mut" style="margin-top:8px">الخطوات الاختيارية</div><div class="seg">' + [['lis', 'استماع'], ['wr', 'كتابة'], ['gram', 'قواعد'], ['conv', 'حوار'], ['story', 'قصة'], ['clip', 'مقطع']].map(x => '<button data-act="dtog" data-id="' + x[0] + '" class="' + (t[x[0]] ? 'on' : '') + '">' + x[1] + '</button>').join('') + '</div></div>';
 }
-const DAY3 = { new: 10, rev: 15, lis: 5 };
+const DAY3 = { new: 12, rev: 15, lis: 3 };
 let d3t = { k: '', end: 0, on: false, over: false };
 setInterval(() => {
   if (!d3t.on) return;
@@ -683,7 +683,7 @@ setInterval(() => {
 function day3Steps() {
   const s = dayStats();
   const out = [
-    { k: 'new', n: 'جديد', d: '٣ كلمات + جملتين جداد', got: Math.min(s.newItems, 5), tgt: 5, mins: DAY3.new },
+    { k: 'new', n: 'جديد', d: '٣ كلمات + عبارتين + ٥ جمل', got: Math.min(s.newItems, 10), tgt: 10, mins: DAY3.new },
     { k: 'rev', n: 'مراجعة', d: '١٥ كارت بس من المستحق', got: Math.min(s.revN, 15), tgt: Math.min(s.due0 || 0, 15), mins: DAY3.rev },
     { k: 'lis', n: 'استماع سريع', d: 'مقطع واحد من غير نص', got: Math.min(s.lisToday, 1), tgt: 1, mins: DAY3.lis }
   ];
@@ -1070,7 +1070,7 @@ function vToday() {
   const TL = themeList();
   const thRow = TL.length ? `<div class="mut">موضوع النهاردة: <b>${esc(curTh ? curTh.n : '')}</b>${dT.theme ? ' · انت اللي اخترته' : ' · بيتغير لوحده كل يوم'}</div><div class="seg thseg"><button data-act="th" data-id="" class="${dT.theme ? '' : 'on'}">تلقائي</button>${TL.map(t => `<button data-act="th" data-id="${t.id}" class="${dT.theme === t.id ? 'on' : ''}">${esc(t.n)}</button>`).join('')}</div>` : '';
   return `<div class="card"><h2>النهاردة</h2><div class="stats"><div><b>${S.words.filter(w => !isPhr(w)).length}</b><small>كلمة</small></div><div><b>${S.words.filter(isPhr).length}</b><small>عبارة</small></div><div><b>${S.sents.length}</b><small>جملة</small></div><div><b>${dn}</b><small>للمراجعة</small></div><div><b>${streak()}</b><small>يوم ورا بعض</small></div></div></div>
-  <div class="card"><h2>كلمات وعبارات وجمل اليوم</h2><div class="mut">كل يوم بالظبط: 3 كلمات + جملتين = 5 عناصر جديدة، وكل يوم موضوع واحد من مواضيع الحياة اليومية. بيتغيروا كل يوم، ومش هيكرر اللي عندك في المكتبة، ومش محتاج أي مفتاح.</div>${thRow}<button class="btn" data-act="gen" ${ui.busy ? 'disabled' : ''}>${ui.busy === 'gen' ? 'بجهز...' : 'هات كلمات وجمل النهاردة'}</button><div class="note" id="genMsg" ${ui.msg ? '' : 'hidden'}>${esc(ui.msg)}</div>
+  <div class="card"><h2>كلمات وعبارات وجمل اليوم</h2><div class="mut">كل يوم بالظبط: 3 كلمات + عبارتين + 5 جمل = 10 عناصر جديدة، وكل يوم موضوع واحد من مواضيع الحياة اليومية. بيتغيروا كل يوم، ومش هيكرر اللي عندك في المكتبة، ومش محتاج أي مفتاح.</div>${thRow}<button class="btn" data-act="gen" ${ui.busy ? 'disabled' : ''}>${ui.busy === 'gen' ? 'بجهز...' : 'هات كلمات وجمل النهاردة'}</button><div class="note" id="genMsg" ${ui.msg ? '' : 'hidden'}>${esc(ui.msg)}</div>
   ${f ? `<div class="note ok">✓ اتحفظ في المكتبة: ${f.w} كلمة، ${f.p} عبارة، ${f.s} جملة.<div class="row2"><button class="btn sec small" data-act="tolib" data-id="all">افتح المكتبة</button></div></div>` : ''}</div>
   ${twW.length ? `<div class="card"><h2>كلمات اليوم (${twW.length})</h2><div class="mut">✓ محفوظة في المكتبة › كلمات</div>${twW.map(w => `<div class="it" data-act="open" data-id="${w.id}">${ui.open === w.id ? wordCard(w, true) : wordCard(w, false)}</div>`).join('')}</div>` : ''}
   ${twP.length ? `<div class="card"><h2>عبارات اليوم (${twP.length})</h2><div class="mut">✓ محفوظة في المكتبة › عبارات و phrasal verbs</div>${twP.map(w => `<div class="it" data-act="open" data-id="${w.id}">${ui.open === w.id ? wordCard(w, true) : wordCard(w, false)}</div>`).join('')}</div>` : ''}
@@ -1779,14 +1779,14 @@ async function genDaily(forceTheme) {
       if (th) {
         day.theme = th.id;
         pw = pickN(th.w, dayN * 5, 3, usedW).map(x => x[0]);
-        pp = [];
-        ps = await pickSents(th.t || [], dayN, usedS, 2);
+        pp = pickN(th.p, dayN * 7, 2, usedW).map(x => x[0]);
+        ps = await pickSents(th.t || [], dayN, usedS, 5);
       } else {
         if (!(D.w || []).length || !(D.p || []).length) throw new Error('EMPTY');
         day.theme = '';
         pw = pickN(D.w, dayN * 5, 3, usedW).map(x => x[0]);
-        pp = [];
-        ps = await pickSents(null, dayN, usedS, 2);
+        pp = pickN(D.p, dayN * 7, 2, usedW).map(x => x[0]);
+        ps = await pickSents(null, dayN, usedS, 5);
       }
       day.pack = { th: day.theme || '', w: pw, p: pp, s: ps };
       save();
