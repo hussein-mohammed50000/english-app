@@ -5,6 +5,7 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const today = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
 const uid = () => Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4);
+const APP_VER = '73';
 const defaults = () => ({ words: [], sents: [], days: {}, weak: {}, bank: {}, plan: {}, conv: {}, rv: {}, gram: {}, gx: {}, dayT: {}, wk: {}, wkH: {}, lis: {}, wr: {}, wrDraft: {}, wrDr: null, tab: 'day' });
 let S; try { S = Object.assign(defaults(), JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { S = defaults(); }
 const save = () => localStorage.setItem(KEY, JSON.stringify(S));
@@ -1101,6 +1102,11 @@ function vStory() {
 function hl(t, used) {
   let h = esc(t); (used || []).forEach(u => { const re = new RegExp('\\b(' + String(u).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')', 'ig'); h = h.replace(re, '<b>$1</b>'); }); return `<bdi dir="ltr" class="en">${h}</bdi>`;
 }
+async function appUpdate() {
+  try { const ks = await caches.keys(); await Promise.all(ks.map(k => caches.delete(k))); } catch (e) { }
+  try { const rs = await navigator.serviceWorker.getRegistrations(); await Promise.all(rs.map(r => r.unregister())); } catch (e) { }
+  location.reload();
+}
 function vMe() {
   const weak = Object.entries(S.weak).sort((a, b) => b[1].n - a[1].n).slice(0, 8);
   return ttsCard() + `<div class="card"><h2>مفتاح Gemini</h2><div class="mut">للكلمات والقصص والصوت. محفوظ على موبايلك بس. اكتبه هنا في التطبيق، مش في الشات.</div>
@@ -1108,6 +1114,7 @@ function vMe() {
   <div class="card"><h2>مفتاح Azure (اختياري)</h2><div class="mut">تقييم النطق بيشتغل بمفتاح Gemini لوحده. لو عندك Azure Speech حطه هنا وهيدي درجات تفصيلية. المفتاح والمنطقة (زي westeurope). محفوظين على موبايلك بس.</div>
   <form id="aForm"><input name="r" placeholder="المنطقة مثلا westeurope" value="${esc(aregion())}" dir="ltr" autocomplete="off"><input name="k" type="password" placeholder="${akey() ? '✓ محفوظ' : 'الصق مفتاح Azure'}" autocomplete="off" dir="ltr" style="margin-top:8px"><button class="btn">احفظ</button></form><div class="row2">${akey() ? '<button class="btn sec small" id="aTest">جرب Azure</button><button class="btn del" id="aDel">امسح</button>' : ''}</div><div class="mut" id="aMsg"></div></div>
   <div class="card"><h2>استيراد كلماتك القديمة</h2><div class="mut">الصق كلمات أو جمل، واحدة في كل سطر. هتضاف للمكتبة وتقدر تشرحها بعدين من تبويب المكتبة. لو الجملة فيها أكتر من 3 كلمات بتتحسب جملة.</div><textarea id="imp" rows="6" dir="ltr" placeholder="reliable&#10;I understand your frustration"></textarea><button class="btn sec" id="impBtn">استورد</button><div class="mut" id="impMsg"></div></div>
+  <div class="card"><h2>نسخة التطبيق</h2><div class="mut">النسخة اللي شغالة عندك دلوقتي: <b>${APP_VER}</b>. لو حاسس إن حاجة نزلت ومش ظاهرة، دوس تحديث.</div><button class="btn sec" data-act="upd">حدّث التطبيق</button></div>
   ${weak.length ? `<div class="card"><h2>الأصوات اللي بتغلط فيها</h2><div class="mut">من تسجيلاتك، الأكتر تكرارا:</div><div class="chipsx">${weak.map(([p, x]) => `<span>${L(p)} × ${x.n}</span>`).join('')}</div></div>` : ''}
   <div class="card"><h2>نسخة احتياطية</h2><div class="row2"><button class="btn sec small" id="bk">حمّل نسخة</button><label class="btn sec small" style="text-align:center">استرجع<input type="file" id="rs" accept=".json" hidden></label></div><div class="mut">خد نسخة كل فترة واحفظها في Google Drive.</div></div>`;
 }
@@ -1769,6 +1776,15 @@ async function genDaily(forceTheme) {
       day.pack = null;
     }
     if (typeof forceTheme === 'string') { day.theme = forceTheme; day.pack = null; save(); }
+    const packShapeOk = p => p && (p.w || []).length === 3 && (p.p || []).length === 2 && (p.s || []).length === 5;
+    if (day.pack && day.pack.v !== 2 && !packShapeOk(day.pack)) {
+      const kw = new Set((day.pack.ids && day.pack.ids.w) || []), ks = new Set((day.pack.ids && day.pack.ids.s) || []);
+      S.words = S.words.filter(x => !(kw.has(x.id) && x.added === dk));
+      S.sents = S.sents.filter(x => !(ks.has(x.id) && x.added === dk));
+      day.words = (day.words || []).filter(id => !kw.has(id));
+      day.sents = (day.sents || []).filter(id => !ks.has(id));
+      day.pack = null; save();
+    }
     const th = pickTheme();
     if (!day.pack) {
       const usedW = new Set(S.words.map(w => String(w.w).toLowerCase()));
@@ -1788,7 +1804,7 @@ async function genDaily(forceTheme) {
         pp = pickN(D.p, dayN * 7, 2, usedW).map(x => x[0]);
         ps = await pickSents(null, dayN, usedS, 5);
       }
-      day.pack = { th: day.theme || '', w: pw, p: pp, s: ps };
+      day.pack = { th: day.theme || '', w: pw, p: pp, s: ps, v: 2 };
       save();
     }
     const packTh = themeById(day.pack.th);
@@ -2059,6 +2075,7 @@ document.addEventListener('click', e => {
     render(); window.scrollTo(0, 0); return;
   }
   if (a === 'rvgo') { ui.rvq = null; render(); return; }
+  if (a === 'upd') { appUpdate(); return; }
   if (a === 'dextra') { ui.extra = !ui.extra; render(); return; }
   if (a === 'd3go') { d3start(id); return; }
   if (a === 'd3stop') { d3t.on = false; render(); return; }
