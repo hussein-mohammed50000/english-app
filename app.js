@@ -1755,11 +1755,11 @@ function wrMetrics(txt) {
 function wrLocal(txt) {
   const m = wrMetrics(txt), st = wrStd(), out = [];
   const rng = st.words || [25, 50], mn = rng[0], mx = rng[1];
-  out.push({ k: 'الطول', ok: m.w >= mn && m.w <= mx * 1.4, note: m.w + ' كلمة · المفروض ' + mn + '–' + mx });
-  out.push({ k: 'جمل متنوعة', ok: m.n >= Math.max(3, Math.round(m.w / 25)) && m.avg >= 7 && m.avg <= 26, note: m.n + ' جملة · متوسط ' + m.avg + ' كلمة للجملة' });
-  out.push({ k: 'روابط', ok: m.links.length >= (st.minLinks || 3), note: (m.links.length ? m.links.slice(0, 5).join('، ') : 'مفيش') + ' · المفروض ' + (st.minLinks || 3) + ' على الأقل' });
-  out.push({ k: 'تنظيم', ok: m.paras >= (st.minParas || 1), note: m.paras + ' فقرة · المفروض ' + (st.minParas || 1) });
-  out.push({ k: 'مفيش تكرار', ok: m.rep <= 2, note: m.rep ? m.rep + ' كلمة مكررة كتير' : 'كويس' });
+  out.push({ k: 'الطول', ok: m.w >= mn && m.w <= mx * 1.4, note: 'كتبت ' + m.w + ' كلمة · المطلوب من ' + mn + ' لـ' + mx });
+  out.push({ k: 'جمل متنوعة', ok: m.n >= Math.max(3, Math.round(m.w / 25)) && m.avg >= 7 && m.avg <= 26, note: 'عدد الجمل ' + m.n + ' · متوسط طول الجملة ' + m.avg + ' كلمة' });
+  out.push({ k: 'روابط', ok: m.links.length >= (st.minLinks || 3), note: (m.links.length ? 'استخدمت: ' + m.links.slice(0, 5).join('، ') : 'مفيش روابط') + ' · المطلوب ' + (st.minLinks || 3) + ' على الأقل' });
+  out.push({ k: 'تنظيم', ok: m.paras >= (st.minParas || 1), note: 'عدد الفقرات ' + m.paras + ' · المطلوب ' + (st.minParas || 1) });
+  out.push({ k: 'مفيش تكرار', ok: m.rep <= 2, note: m.rep ? 'فيه ' + m.rep + ' كلمة اتكررت ٤ مرات أو أكتر' : 'مفيش كلمة اتكررت كتير' });
   return { m: m, rows: out, pass: out.filter(x => x.ok).length };
 }
 function wrStdCard(txt) {
