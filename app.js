@@ -872,6 +872,8 @@ function vPlace() {
 }
 function vCefr() {
   if (!window.CEFR) return '<div class="card"><div class="mut">بحمّل المنهج...</div></div>';
+  if (!window.GRAM && !gTried) gLoad().then(ok => { if (ok) render(); });
+  if (!window.LIS && !lisTried) lisLoad().then(ok => { if (ok) render(); });
   if (ui.place) return vPlace();
   const lv = cefrLv(), cur = cefrIdx(lv), bl = cefrBankLoaded();
   const has = S.cefr && S.cefr.lv;
@@ -883,7 +885,7 @@ function vCefr() {
     const c = cefrCounts(L), mine = cefrMyItems(L), here = i === cur;
     return '<div class="card" style="' + (here ? 'border-color:var(--ac)' : '') + '"><h2>' + L + ' — ' + esc(window.CEFR_AR[L]) + (here ? ' · إنت هنا' : '') + '</h2>'
       + '<div class="mut">' + esc(window.CEFR_H[L] || '') + '</div>'
-      + '<div class="mut">المتاح في التطبيق: ' + c.g + ' قاعدة · ' + c.l + ' مقطع استماع' + (bl[L] ? ' · ' + bl[L] + ' جملة من المكتبة' : '') + '</div>'
+      + '<div class="mut">المتاح في التطبيق: ' + c.g + ' قاعدة · ' + c.l + ' مقطع استماع' + (bl[L] ? ' · ' + bl[L] + ' جملة (من المحمّل)' : '') + '</div>'
       + '<div class="mut">عندك: ' + mine + ' عنصر</div>'
       + (here ? '' : '<button class="btn sec small" data-act="cset" data-v="' + L + '" style="margin-top:8px">خلّي مستواي ' + L + '</button>')
       + '</div>';
@@ -1819,12 +1821,14 @@ async function pickSents(topics, dayN, usedS, n) {
     const arr = window.BANKD[t.id] || [];
     const myLv = cefrIdx(cefrLv());
     let pick = -1;
-    for (let pass = 0; pass < 2 && pick < 0; pass++) {
+    for (let pass = 0; pass < 3 && pick < 0; pass++) {
       for (let k = 0; k < arr.length; k++) {
         const row = arr[(((dayN * 11 + i * 13 + k) % arr.length) + arr.length) % arr.length];
         const key = String(row[0]).toLowerCase();
         if (usedS.has(key)) continue;
-        if (pass === 0 && Math.abs(cefrIdx(cefrSent(row)) - myLv) > 1) continue;
+        const d = Math.abs(cefrIdx(cefrSent(row)) - myLv);
+        if (pass === 0 && d !== 0) continue;
+        if (pass === 1 && d > 1) continue;
         pick = arr.indexOf(row); usedS.add(key); break;
       }
     }
