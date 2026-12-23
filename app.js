@@ -2186,7 +2186,7 @@ dLoad().then(() => { try { dRefresh(); } catch (e) { } render(); });
 // ---------- شاشات الخطة والمراجعة والقواعد: الأزرار ----------
 function goTab(k) { S.tab = k; save(); render(); window.scrollTo(0, 0); }
 function dayGo(k) {
-  if (k === 'new') return genDaily();
+  if (k === 'new') { ui.extra = true; render(); return genDaily(); }
   if (k === 'rev') return rvStart();
   if (k === 'lis') { const c = lisNext(); if (c && lisOpen(c.id)) return; return goTab('lis'); }
   if (k === 'bank') return pOpen((S.plan && S.plan.cur) || 0);
