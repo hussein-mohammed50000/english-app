@@ -844,7 +844,7 @@ function cefrBankLoaded() {
 }
 function cefrCounts(lv) {
   const g = window.GRAM || [], l = window.LIS || [];
-  return { g: g.filter((x, i) => cefrGram(x, i, g.length) === lv).length, l: l.filter(x => cefrLis(x) === lv).length };
+  return { g: g.filter((x, i) => cefrGram(x, i, g) === lv).length, l: l.filter(x => cefrLis(x) === lv).length };
 }
 function placeScore() {
   const per = {}; window.CEFR.forEach(l => per[l] = { ok: 0, n: 0 });
