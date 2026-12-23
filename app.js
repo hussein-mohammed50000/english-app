@@ -1722,15 +1722,18 @@ const wrAll = () => { const w = (S.wr = S.wr || {}); if (!w.tries) w.tries = [];
 const wrD = () => (S.wrDraft = S.wrDraft || { task: '', free: '' });
 const wrTodayN = () => ((wrAll().done || {})[today()] || 0);
 function wrDayNo() { const d = new Date(); return Math.floor((d - new Date(d.getFullYear(), 0, 0)) / 86400000) + d.getFullYear() * 400; }
+function wrTaskLv() { const i = cefrIdx(cefrLv()); return i <= 1 ? 0 : i === 2 ? 1 : 2; }
+function wrTasksForLevel() { const lv = wrTaskLv(), L2 = WRTASK.filter(x => x.lv === lv); return L2.length ? L2 : WRTASK; }
 function wrDaily() {
-  const w = wrAll();
-  if (w.td === today() && w.tid) { const t = WRTASK.find(x => x.id === w.tid); if (t) return t; }
-  return WRTASK[wrDayNo() % WRTASK.length];
+  const w = wrAll(), P = wrTasksForLevel();
+  if (w.td === today() && w.tid) { const t = WRTASK.find(x => x.id === w.tid); if (t && t.lv === wrTaskLv()) return t; }
+  return P[wrDayNo() % P.length];
 }
 function wrNext() {
   const w = wrAll(), cur = wrDaily();
-  const i = WRTASK.findIndex(x => x.id === cur.id);
-  const t = WRTASK[(i + 1 + WRTASK.length) % WRTASK.length];
+  const P = wrTasksForLevel();
+  const i = P.findIndex(x => x.id === cur.id);
+  const t = P[(i + 1 + P.length) % P.length];
   w.td = today(); w.tid = t.id; save(); render();
 }
 const wrWords = t => String(t || '').trim().split(/\s+/).filter(Boolean).length;
@@ -1789,7 +1792,7 @@ function vWrAll() {
     + '<div class="row2"><button class="btn sec small" data-act="wrbook">كتابتي السابقة</button><button class="btn sec small" data-act="wrmist">أخطائي</button></div></div>';
 
   h += '<div id="wrStdBox">' + wrStdCard(D.task || '') + '</div>';
-  h += '<div class="card"><h2>تمرين النهاردة</h2><div class="mut">' + esc(WRLV[t.lv]) + ' · لازم ' + t.min + ' كلمة على الأقل</div>'
+  h += '<div class="card"><h2>تمرين النهاردة</h2><div class="mut">' + esc(cefrLv()) + ' · لازم ' + Math.max(t.min, (wrStd().words || [25])[0]) + ' كلمة على الأقل حسب معيار مستواك</div>'
     + '<div class="ex st" style="margin-top:8px"><b>' + esc(t.n) + '</b><div dir="ltr" style="text-align:left;margin-top:6px">' + esc(t.en) + '</div></div>'
     + '<div class="ar">' + esc(t.ar) + '</div>'
     + (hint ? '<div class="chipsx">' + hint + '</div>' : '')
