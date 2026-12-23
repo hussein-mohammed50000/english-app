@@ -1599,6 +1599,9 @@ function clVerdict(p) { return p >= 90 ? ['good', 'زي الفيلم تقريب�
 function clResultHTML(target, heard) {
   const r = clScore(target, heard), v = clVerdict(r.pct);
   const words = r.T.map((w, k) => r.hit[k] ? '<span class="okw">' + esc(w) + '</span>' : '<span class="missw">' + esc(w) + '</span>').join(' ');
+  const crit = Array.isArray(r.crit) ? r.crit : [];
+  const std = r.std || null;
+  const lvTxt = r.lv ? ('معيار ' + r.lv) : 'معيار مستواك';
   return '<div class="assess"><div class="scores"><div class="sc ' + v[0] + '" style="grid-column:1/-1"><b style="font-size:20px">' + v[1] + ' · ' + r.pct + '%</b><small>مقارنة كلامك بالجملة، مش درجة رسمية</small></div></div>' +
     '<div class="note"><b>اللي سمعته منك:</b><br><span dir="ltr">' + esc(heard || '—') + '</span></div>' +
     '<div class="note"><b>الكلمات:</b><br><span dir="ltr">' + words + '</span><div class="mut">الأحمر = مش ظهر في كلامك</div></div>' +
@@ -1732,6 +1735,41 @@ function wrNext() {
 }
 const wrWords = t => String(t || '').trim().split(/\s+/).filter(Boolean).length;
 const wrScoreCls = n => n >= 80 ? 'good' : n >= 60 ? 'mid' : 'bad';
+// --- معيار المستوى في الكتابة ---
+function wrStd() { return (window.WR_STD || {})[cefrLv()] || (window.WR_STD || {}).A1 || { words: [25, 50], links: ['and', 'but', 'because'], minLinks: 2, minParas: 1, crit: [], struct: '' }; }
+function wrMetrics(txt) {
+  const t = String(txt || '').trim();
+  const words = t.split(/\s+/).filter(Boolean);
+  const sents = t.split(/[.!?]+/).map(x => x.trim()).filter(x => x.split(/\s+/).filter(Boolean).length > 1);
+  const lens = sents.map(x => x.split(/\s+/).filter(Boolean).length);
+  const avg = lens.length ? Math.round(lens.reduce((a, b) => a + b, 0) / lens.length) : 0;
+  const low = t.toLowerCase();
+  const st = wrStd();
+  const links = (st.links || []).filter(l => low.indexOf(l) >= 0);
+  const paras = t.split(/\n+/).filter(x => x.trim().length > 20).length;
+  const uniq = {};
+  words.forEach(w => { const k = w.toLowerCase().replace(/[^a-z']/g, ''); if (k.length > 2) uniq[k] = (uniq[k] || 0) + 1; });
+  const rep = Object.keys(uniq).filter(k => uniq[k] >= 4).length;
+  return { w: words.length, n: sents.length, avg: avg, links: links, paras: paras, rep: rep };
+}
+function wrLocal(txt) {
+  const m = wrMetrics(txt), st = wrStd(), out = [];
+  const rng = st.words || [25, 50], mn = rng[0], mx = rng[1];
+  out.push({ k: 'الطول', ok: m.w >= mn && m.w <= mx * 1.4, note: m.w + ' كلمة · المفروض ' + mn + '–' + mx });
+  out.push({ k: 'جمل متنوعة', ok: m.n >= Math.max(3, Math.round(m.w / 25)) && m.avg >= 7 && m.avg <= 26, note: m.n + ' جملة · متوسط ' + m.avg + ' كلمة للجملة' });
+  out.push({ k: 'روابط', ok: m.links.length >= (st.minLinks || 3), note: (m.links.length ? m.links.slice(0, 5).join('، ') : 'مفيش') + ' · المفروض ' + (st.minLinks || 3) + ' على الأقل' });
+  out.push({ k: 'تنظيم', ok: m.paras >= (st.minParas || 1), note: m.paras + ' فقرة · المفروض ' + (st.minParas || 1) });
+  out.push({ k: 'مفيش تكرار', ok: m.rep <= 2, note: m.rep ? m.rep + ' كلمة مكررة كتير' : 'كويس' });
+  return { m: m, rows: out, pass: out.filter(x => x.ok).length };
+}
+function wrStdCard(txt) {
+  const st = wrStd(), L = cefrLv(), R = wrLocal(txt);
+  return '<div class="card"><h2>معيار ' + L + ' في الكتابة</h2><div class="mut">' + esc(st.struct || '') + '</div>'
+    + (st.crit || []).map(c => '<div class="mut">• ' + esc(c) + '</div>').join('')
+    + '<div class="mut" style="margin-top:10px">اللي كتبته دلوقتي: ' + (R.m.w ? R.pass + ' من ' + R.rows.length + ' على المعيار' : 'لسه مفيش حاجة') + '</div>'
+    + R.rows.map(x => '<div class="pstep ' + (x.ok ? 'done' : '') + '"><div class="pnum">' + (x.ok ? '✓' : '·') + '</div><div class="pbody"><div class="pname">' + esc(x.k) + '</div><div class="pmeta">' + esc(x.note) + '</div></div></div>').join('')
+    + '<div class="mut">التقييم ده بيتحسب من غير مفتاح. التصحيح بالـAI بيعدي على نفس المعيار ويزود الأخطاء والدقة.</div></div>';
+}
 function wrAvg() { const T = wrAll().tries || []; if (!T.length) return 0; return Math.round(T.reduce((a, x) => a + (x.score || 0), 0) / T.length); }
 const wrMistN = () => Object.keys(wrAll().mist || {}).reduce((a, k) => a + (wrAll().mist[k].n || 0), 0);
 const MIST_AR = { grammar: 'قواعد', spelling: 'إملاء', word: 'اختيار كلمة', order: 'ترتيب الجملة', preposition: 'حرف جر', tense: 'زمن الفعل', article: 'a / an / the', punctuation: 'ترقيم' };
@@ -1750,6 +1788,7 @@ function vWrAll() {
     + '<div class="stats"><div><b>' + T.length + '</b><small>تمرين مصحح</small></div><div><b>' + (avg ? avg + '%' : '—') + '</b><small>متوسط درجتك</small></div><div><b>' + wrMistN() + '</b><small>غلطة متسجلة</small></div></div>'
     + '<div class="row2"><button class="btn sec small" data-act="wrbook">كتابتي السابقة</button><button class="btn sec small" data-act="wrmist">أخطائي</button></div></div>';
 
+  h += '<div id="wrStdBox">' + wrStdCard(D.task || '') + '</div>';
   h += '<div class="card"><h2>تمرين النهاردة</h2><div class="mut">' + esc(WRLV[t.lv]) + ' · لازم ' + t.min + ' كلمة على الأقل</div>'
     + '<div class="ex st" style="margin-top:8px"><b>' + esc(t.n) + '</b><div dir="ltr" style="text-align:left;margin-top:6px">' + esc(t.en) + '</div></div>'
     + '<div class="ar">' + esc(t.ar) + '</div>'
@@ -1787,6 +1826,8 @@ function wrFbHTML(x) {
     + (ms.length ? '<div class="note"><b>الغلطات واحدة واحدة:</b>' + ms.map(m => '<div class="sent"><div class="missw" dir="ltr" style="text-align:left">' + esc(m.wrong || '') + '</div><div class="okw" dir="ltr" style="text-align:left">' + esc(m.right || '') + '</div><div class="mut">' + esc(m.why || '') + (m.type && MIST_AR[m.type] ? ' · ' + MIST_AR[m.type] : '') + '</div></div>').join('') + '</div>' : '<div class="note ok">مفيش غلطات في الكتابة دي. كويس.</div>')
     + (better ? '<div class="note"><b>نسخة أحسن (نفس مستواك):</b><div dir="ltr" style="text-align:left;margin-top:6px">' + esc(better) + '</div><button class="btn sec small" data-act="say" data-t="' + esc(better) + '" style="margin-top:8px">🔊 اسمعها</button></div>' : '')
     + (tips.length ? '<div class="note"><b>ركز على:</b><br>' + tips.map(t => esc(t)).join('<br>') + '</div>' : '')
+    + (crit.length ? '<div class="note"><b>' + esc(lvTxt) + ':</b>' + crit.map(c => '<div class="pstep ' + (c.ok ? 'done' : '') + '"><div class="pnum">' + (c.ok ? '✓' : '·') + '</div><div class="pbody"><div class="pname">' + esc(c.k || '') + '</div><div class="pmeta">' + esc(c.note || '') + '</div></div></div>').join('') + '<div class="mut" style="margin-top:8px">' + (r.ready ? 'مستواك في الكتابة ماشي على المعيار — كمّل تمارين أصعب.' : 'لسه محتاج شغل على النقط اللي فوق قبل ما تعتبر الكتابة عدّت معيار ' + esc(r.lv || '') + '.') + '</div></div>'
+      : (std ? '<div class="note"><b>' + esc(lvTxt) + ' (محسوب من غير مفتاح):</b>' + std.rows.map(c => '<div class="mut">' + (c.ok ? '✓ ' : '• ') + esc(c.k) + ' — ' + esc(c.note) + '</div>').join('') + '</div>' : ''))
     + (r.next ? '<div class="mut">' + esc(r.next) + '</div>' : '')
     + '<div class="mut">التصحيح من Gemini على مفتاحك، تقدير تقريبي وممكن يفوّت حاجة.</div></div>';
 }
@@ -1881,14 +1922,19 @@ async function wrFix(kind) {
   if (!txt) { if (msg) msg.textContent = 'اكتب حاجة الأول.'; return; }
   if (wrWords(txt) < 3) { if (msg) msg.textContent = 'اكتب جملة كاملة على الأقل.'; return; }
   if (msg) msg.textContent = 'بصحح...';
-  const p = 'Task the learner was given: ' + (t ? '"' + t.en + '" (level: ' + WRLV[t.lv] + ')' : 'free writing, he writes whatever he wants') + '.\nWhat he wrote:\n"""' + txt + '"""\n'
+  const st = wrStd(), LV = cefrLv(), M = wrMetrics(txt);
+  const p = 'Task the learner was given: ' + (t ? '"' + t.en + '"' : 'free writing, he writes whatever he wants') + '.\n'
+    + 'The learner is at CEFR level ' + LV + '. The exit standard for writing at this level is: ' + (st.crit || []).join(' | ') + ' Expected length ' + (st.words || [25, 50]).join('-') + ' words. Structure: ' + (st.struct || '') + '.\n'
+    + 'His text has ' + M.w + ' words, ' + M.n + ' sentences, average sentence length ' + M.avg + ' words, ' + M.paras + ' paragraphs, and these linkers: ' + (M.links.join(', ') || 'none') + '.\n'
+    + 'What he wrote:\n"""' + txt + '"""\n'
     + 'Give: score 0-100 (how correct and clear it is), level (beginner|intermediate|advanced), fixed (his own text with only real mistakes fixed, keep his words and style, do not add ideas), mistakes (every real mistake: wrong = his exact words, right = the fix, why = one short line in simple Egyptian Arabic saying what was wrong and the rule, type = grammar|spelling|word|order|preposition|tense|article|punctuation), better (one more natural American version of the whole text at the same level, not harder, not longer), tips (2 or 3 short tips in Egyptian Arabic), next (one short line in Egyptian Arabic: what to practice next).\n'
-    + 'Reply ONLY with JSON: {"score":0,"level":"beginner","fixed":"","mistakes":[{"wrong":"","right":"","why":"","type":"grammar"}],"better":"","tips":["",""],"next":""}';
+    + 'Also judge him against that level standard: crit = one entry per standard point above, in the same order, each {k: short Arabic label, ok: true|false, note: one short Egyptian-Arabic line with what is missing or what is good}. ready = true only if he meets the standard well enough to write like this at ' + LV + ' in real life.\n'
+    + 'Reply ONLY with JSON: {"score":0,"level":"beginner","fixed":"","mistakes":[{"wrong":"","right":"","why":"","type":"grammar"}],"better":"","tips":["",""],"next":"","crit":[{"k":"","ok":true,"note":""}],"ready":false}';
   let r;
   try { r = await gemini(p, WR_SYS); }
   catch (e) { if (msg) msg.textContent = aiErr(e); return; }
   const W = wrAll();
-  const x = { id: 'w' + Date.now().toString(36), d: today(), at: Date.now(), title: t ? t.n : 'كتابة حرة', taskId: t ? t.id : '', text: txt, score: Math.round(+r.score || 0), res: { fixed: r.fixed || '', mistakes: Array.isArray(r.mistakes) ? r.mistakes : [], better: r.better || '', tips: Array.isArray(r.tips) ? r.tips : [], next: r.next || '' } };
+  const x = { id: 'w' + Date.now().toString(36), d: today(), at: Date.now(), title: t ? t.n : 'كتابة حرة', taskId: t ? t.id : '', text: txt, score: Math.round(+r.score || 0), res: { fixed: r.fixed || '', mistakes: Array.isArray(r.mistakes) ? r.mistakes : [], better: r.better || '', tips: Array.isArray(r.tips) ? r.tips : [], next: r.next || '', crit: Array.isArray(r.crit) ? r.crit : [], ready: !!r.ready, lv: cefrLv(), std: wrLocal(txt) } };
   W.tries = (W.tries || []).concat([x]);
   if (W.tries.length > 200) W.tries = W.tries.slice(-200);
   x.res.mistakes.forEach(m => {
@@ -1911,6 +1957,8 @@ document.addEventListener('input', e => {
     wrD()[t.dataset.wr] = t.value;
     const n = document.getElementById(t.dataset.wr === 'free' ? 'wrFreeN' : 'wrTaskN');
     if (n) n.textContent = wrWords(t.value) + ' كلمة';
+    const sb = document.getElementById('wrStdBox');
+    if (sb && t.dataset.wr === 'task') sb.innerHTML = wrStdCard(t.value);
     clearTimeout(window.__wrS); window.__wrS = setTimeout(() => { try { save(); } catch (x) { } }, 900);
     return;
   }
