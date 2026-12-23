@@ -906,6 +906,7 @@ function readNear() {
   return (near.length ? near : all).slice().sort((a, b) => Math.abs(cefrIdx(a.lv) - i) - Math.abs(cefrIdx(b.lv) - i));
 }
 function vRead() {
+  if (ui.rd && readFind(ui.rd)) return vReadOne();
   if (!window.READ) { if (!readTried) readLoad().then(ok => { if (ok) render(); }); return '<div class="card"><div class="mut">بحمّل النصوص…</div></div>'; }
   const L2 = readNear(), st = readState();
   const doneN = L2.filter(r => st.done[r.id]).length;
