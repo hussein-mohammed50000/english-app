@@ -1833,30 +1833,40 @@ function dRefresh() {
   return n > 0;
 }
 async function pickSents(topics, dayN, usedS, n) {
+  const myLv = cefrIdx(cefrLv());
   const out = [];
-  let idx = topics && topics.length ? bIdx().filter(t => topics.indexOf(t.id) > -1 && WORK_TOPICS.indexOf(t.id) < 0) : [];
-  if (!idx.length) idx = bIdx().filter(t => t.c > 2 && WORK_TOPICS.indexOf(t.id) < 0);
-  if (!idx.length) return out;
-  for (let i = 0; i < n; i++) {
-    const t = idx[(((dayN * 3 + i * 7) % idx.length) + idx.length) % idx.length];
-    if (!window.BANKD[t.id]) await bLoad([t.id]);
-    const arr = window.BANKD[t.id] || [];
-    const myLv = cefrIdx(cefrLv());
-    let pick = -1;
-    for (let pass = 0; pass < 3 && pick < 0; pass++) {
-      for (let k = 0; k < arr.length; k++) {
-        const row = arr[(((dayN * 11 + i * 13 + k) % arr.length) + arr.length) % arr.length];
+  const themeIds = (topics && topics.length)
+    ? bIdx().filter(t => topics.indexOf(t.id) > -1 && WORK_TOPICS.indexOf(t.id) < 0).map(t => t.id)
+    : bIdx().filter(t => t.c > 2 && WORK_TOPICS.indexOf(t.id) < 0).map(t => t.id);
+  if (!themeIds.length) return out;
+  // دور جوه مواضيع اليوم بالمستوى بالظبط، وبعدين المكتبة كلها بنفس المستوى، وبعدها توسّع تدريجيًا
+  const takeFrom = async (ids, tol, want) => {
+    const got = [];
+    for (const id of ids) {
+      if (got.length >= want) break;
+      if (!window.BANKD[id]) await bLoad([id]);
+      const arr = window.BANKD[id] || [];
+      for (let k = 0; k < arr.length && got.length < want; k++) {
+        const row = arr[k];
         const key = String(row[0]).toLowerCase();
         if (usedS.has(key)) continue;
-        const d = Math.abs(cefrIdx(cefrSent(row)) - myLv);
-        if (pass === 0 && d !== 0) continue;
-        if (pass === 1 && d > 1) continue;
-        pick = arr.indexOf(row); usedS.add(key); break;
+        if (Math.abs(cefrIdx(cefrSent(row)) - myLv) > tol) continue;
+        usedS.add(key); got.push([id, k]);
       }
     }
-    if (pick >= 0) out.push([t.id, pick]);
+    return got;
+  };
+  const allIds = bIdx().filter(t => WORK_TOPICS.indexOf(t.id) < 0).map(t => t.id);
+  const rotate = (ids, off) => ids.slice(off % Math.max(1, ids.length)).concat(ids.slice(0, off % Math.max(1, ids.length)));
+  const themeRot = rotate(themeIds, dayN * 3);
+  const allRot = rotate(allIds, dayN * 7);
+  const rounds = [[themeRot, 0], [allRot, 0], [themeRot, 1], [allRot, 1], [themeRot, 9]];
+  for (const [ids, tol] of rounds) {
+    if (out.length >= n) break;
+    const got = await takeFrom(ids, tol, n - out.length);
+    got.forEach(x => out.push(x));
   }
-  return out;
+  return out.slice(0, n);
 }
 async function genDaily(forceTheme) {
   ui.busy = 'gen'; ui.msg = ''; render();
@@ -1890,22 +1900,25 @@ async function genDaily(forceTheme) {
       const D = window.DAILY || {};
       let pw = [], pp = [], ps = [];
       const myLvI = cefrIdx(cefrLv());
-      const band = (list, n) => {
-        const exact = list.filter(it => cefrIdx(cefrWord(it[0])) === myLvI);
-        if (exact.length >= n) return exact;
-        const near = list.filter(it => Math.abs(cefrIdx(cefrWord(it[0])) - myLvI) <= 1);
-        return near.length >= n ? near : list;
+      const band = (lists, n) => {
+        for (const tol of [0, 1]) {
+          for (const list of lists) {
+            const ok = (list || []).filter(it => it && Math.abs(cefrIdx(cefrWord(it[0])) - myLvI) <= tol);
+            if (ok.length >= n) return ok;
+          }
+        }
+        return lists[lists.length - 1] || [];
       };
       if (th) {
         day.theme = th.id;
-        pw = pickN(band(th.w, 3), dayN * 5, 3, usedW).map(x => x[0]);
-        pp = pickN(band(th.p, 2), dayN * 7, 2, usedW).map(x => x[0]);
+        pw = pickN(band([th.w, D.w], 3), dayN * 5, 3, usedW).map(x => x[0]);
+        pp = pickN(band([th.p, D.p], 2), dayN * 7, 2, usedW).map(x => x[0]);
         ps = await pickSents(th.t || [], dayN, usedS, 5);
       } else {
         if (!(D.w || []).length || !(D.p || []).length) throw new Error('EMPTY');
         day.theme = '';
-        pw = pickN(band(D.w, 3), dayN * 5, 3, usedW).map(x => x[0]);
-        pp = pickN(band(D.p, 2), dayN * 7, 2, usedW).map(x => x[0]);
+        pw = pickN(band([D.w], 3), dayN * 5, 3, usedW).map(x => x[0]);
+        pp = pickN(band([D.p], 2), dayN * 7, 2, usedW).map(x => x[0]);
         ps = await pickSents(null, dayN, usedS, 5);
       }
       day.pack = { th: day.theme || '', w: pw, p: pp, s: ps, v: 2 };
