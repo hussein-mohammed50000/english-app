@@ -45,7 +45,14 @@ window.cefrWord = function (w) {
 };
 window.cefrGram = function (g, i, total) {
   const ph = Math.max(0, Math.min(2, g && typeof g.ph === 'number' ? g.ph : 0));
-  const half = total && i >= total / 2 ? 1 : 0;
+  let half = 0;
+  if (Array.isArray(total)) {
+    const same = total.filter(x => Math.max(0, Math.min(2, x && typeof x.ph === 'number' ? x.ph : 0)) === ph);
+    const pos = same.indexOf(g);
+    half = pos >= same.length / 2 ? 1 : 0;
+  } else {
+    half = total && i >= total / 2 ? 1 : 0;
+  }
   return window.CEFR[Math.min(5, ph * 2 + half)];
 };
 window.cefrConv = function (d) {
