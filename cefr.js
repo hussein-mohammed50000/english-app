@@ -92,3 +92,63 @@ window.CEFR_PLACE = [
   { lv: 'C2', sk: 'مفردات', q: 'She spoke with a ___ that brooked no argument.', o: ['finality', 'final', 'finally', 'finalize'], a: 0 },
   { lv: 'C2', sk: 'مفردات', q: 'The two accounts are mutually ___.', o: ['exclusive', 'excluding', 'excluded', 'exclusion'], a: 0 }
 ];
+
+// ---------- اختبار الانتقال: معيار الخروج لكل مستوى + بنك أسئلة الجرامر ----------
+window.CEFR_CRIT = {
+  A1: ['تفهم وتستخدم تعبيرات يومية ملموسة لما حد يتكلم ببطء ووضوح.', 'تقدّم نفسك وتعرّف عن بيتك وشغلك في ٥–٦ جمل من غير تحضير.', 'تتعامل في موقف خدمي بسيط: تسأل عن حاجة، تفهم السعر، تدفع.', 'تكتب ٥ جمل مترابطة عن يومك بأخطاء بسيطة بس مفهومة.'],
+  A2: ['تتعامل في رحلة أو موقف خدمي من غير ما حد يترجم لك.', 'تحكي قصة قصيرة عن حاجة حصلت لك بترتيب واضح.', 'تكتب إيميل قصير مفهوم ويوصّل الطلب.', 'تفهم معظم اللي بيتقال في حوار عادي ببطء متوسط.'],
+  B1: ['تفهم الفكرة الأساسية في بودكاست أو فيديو عادي من غير ترجمة.', 'تتكلم ٣ دقايق متواصلة عن موضوع مألوف بأخطاء مش مانعة للفهم.', 'تكتب ١٥٠ كلمة برأي واضح ودليل.', 'تتعامل مع موقف مش متوقع (تأخير، حجز غلط، مشكلة في الشغل).'],
+  B2: ['تتابع مسلسل أو مقابلة أصلية وتفهم ٨٠٪ من غير ترجمة.', 'تتناقش ١٠ دقايق وتغيّر رأيك أو تدافع عنه بأدلة.', 'تكتب مقال ٢٠٠ كلمة بترتيب واضح (مقدمة، حجة، ضد، خلاصة).', 'تتكلم عن مواضيع مجردة (سياسة، تعليم، صحة نفسية) من غير ما تتوه.'],
+  C1: ['تفهم محاضرة أو نقاش سريع وتلخّصه في ٣ جمل.', 'تعمل عرض ١٠ دقايق وترد على أسئلة من غير تحضير.', 'تكتب تقرير ٣٠٠ كلمة بأسلوب واحد متسق.', 'تتكلم عن موضوع معقد وتفرّق بين الدرجات الدقيقة في المعنى.'],
+  C2: ['تفهم أي شيء بتسمعه أو بتقراه تقريبًا، بما فيه الإشارات الثقافية.', 'تلخّص وتعيد صياغة أي فكرة بسهولة.', 'تعبّر عن نفسك بدقة شديدة في مواضيع معقدة.']
+};
+window.CEFR_EXIT_G = {
+  A1: [
+    { q: 'She ___ a doctor.', o: ['is', 'am', 'are', 'be'], a: 0 },
+    { q: 'I have ___ apple.', o: ['a', 'an', 'the', 'some'], a: 1 },
+    { q: 'There ___ two chairs in the room.', o: ['is', 'are', 'be', 'was'], a: 1 },
+    { q: 'He ___ to work every day.', o: ['go', 'goes', 'going', 'gone'], a: 1 },
+    { q: '___ you like tea?', o: ['Do', 'Does', 'Are', 'Is'], a: 0 },
+    { q: 'Look! The baby ___ .', o: ['sleep', 'sleeps', 'is sleeping', 'slept'], a: 2 }
+  ],
+  A2: [
+    { q: 'Yesterday I ___ to the market.', o: ['go', 'went', 'gone', 'going'], a: 1 },
+    { q: "I've lived here ___ 2019.", o: ['for', 'since', 'from', 'at'], a: 1 },
+    { q: "It's ___ than my old phone.", o: ['cheap', 'cheaper', 'cheapest', 'more cheap'], a: 1 },
+    { q: 'You ___ see a doctor.', o: ['should', 'should to', 'must to', 'ought'], a: 0 },
+    { q: "If it ___ tomorrow, we'll stay home.", o: ['rains', 'will rain', 'rained', 'raining'], a: 0 },
+    { q: 'I ___ play tennis when I was a kid.', o: ['used to', 'use to', 'am used to', 'used'], a: 0 }
+  ],
+  B1: [
+    { q: "I ___ my keys, so I can't open the door.", o: ['lose', 'lost', 'have lost', 'was losing'], a: 2 },
+    { q: 'The letter ___ yesterday.', o: ['sent', 'was sent', 'is sending', 'has send'], a: 1 },
+    { q: 'If I ___ rich, I would travel the world.', o: ['am', 'was', 'were', 'be'], a: 2 },
+    { q: 'He said he ___ tired.', o: ['is', 'was', 'were', 'be'], a: 1 },
+    { q: "I'm looking forward to ___ you.", o: ['meet', 'meeting', 'met', 'meets'], a: 1 },
+    { q: "She ___ be at home — the lights are off.", o: ["can't", 'must', 'should', 'would'], a: 0 }
+  ],
+  B2: [
+    { q: 'If I ___ known, I would have come.', o: ['had', 'have', 'would', 'did'], a: 0 },
+    { q: "She's the one ___ helped me.", o: ['who', 'which', 'whom', 'whose'], a: 0 },
+    { q: 'By next year, the project ___ completed.', o: ['will be', 'will have been', 'has been', 'is'], a: 1 },
+    { q: '___ hard he tried, he failed.', o: ['However', 'Whatever', 'Whenever', 'Wherever'], a: 0 },
+    { q: 'You ___ have told me — I would have helped.', o: ['should', 'must', 'can', 'will'], a: 0 },
+    { q: 'Not only ___ late, but he also forgot the file.', o: ['he was', 'was he', 'he is', 'is he'], a: 1 }
+  ],
+  C1: [
+    { q: 'The proposal was met with ___ skepticism.', o: ['considerable', 'considerate', 'considering', 'considered'], a: 0 },
+    { q: 'Had she known, she ___ differently.', o: ['would act', 'would have acted', 'acted', 'has acted'], a: 1 },
+    { q: 'His argument, ___ compelling, ignored the cost.', o: ['however', 'although', 'while', 'despite'], a: 0 },
+    { q: 'The ___ of the results took two weeks.', o: ['analyse', 'analysis', 'analytic', 'analytical'], a: 1 },
+    { q: 'There is little ___ of the problem being solved soon.', o: ['prospect', 'prosperity', 'perspective', 'proximity'], a: 0 },
+    { q: 'She spoke with a ___ that convinced everyone.', o: ['conviction', 'convincing', 'convince', 'convinced'], a: 0 }
+  ],
+  C2: [
+    { q: 'The findings are ___ to interpretation.', o: ['amenable', 'amendable', 'amiable', 'eminent'], a: 0 },
+    { q: 'His remarks were ___ — you could read them two ways.', o: ['equivocal', 'equivalent', 'equitable', 'evocative'], a: 0 },
+    { q: 'The report was ___ with errors.', o: ['riddled', 'rid', 'ridden', 'bridled'], a: 0 },
+    { q: 'She has a ___ command of three languages.', o: ['formidable', 'formative', 'formulaic', 'formal'], a: 0 },
+    { q: 'The argument ___ on a false premise.', o: ['rests', 'rest', 'resting', 'rested'], a: 0 },
+    { q: 'His prose is ___ — not a word wasted.', o: ['economical', 'economic', 'economy', 'economist'], a: 0 }
+  ]
+};
