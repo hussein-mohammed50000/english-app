@@ -707,7 +707,7 @@ function d3row(x, i) {
   const run = d3t.on && d3t.k === x.k;
   return '<div class="pstep ' + (x.done ? 'done' : (run ? 'now' : '')) + '"><div class="pnum">' + (x.done ? '✓' : (i + 1)) + '</div><div class="pbody">'
     + '<div class="pname">' + esc(x.n) + ' <span style="color:var(--mut);font-weight:400">· ' + x.mins + ' دقايق</span></div>'
-    + '<div class="pmeta">' + esc(x.d) + ' · ' + x.got + '/' + (x.tgt || '—') + '</div>'
+    + '<div class="pmeta">' + esc(x.d) + ' · ' + x.got + ' من ' + (x.tgt || '—') + '</div>'
     + '<div class="pbar"><div style="width:' + (x.tgt ? Math.min(100, Math.round(x.got * 100 / x.tgt)) : 100) + '%"></div></div>'
     + '<button class="btn ' + (x.done ? 'sec ' : '') + 'small" data-act="d3go" data-id="' + x.k + '" style="margin-top:6px">' + (run ? 'شغال دلوقتي' : x.done ? 'افتح تاني' : 'ابدأ') + '</button>'
     + '</div></div>';
@@ -1872,6 +1872,7 @@ async function genDaily(forceTheme) {
   ui.busy = 'gen'; ui.msg = ''; render();
   try {
     await dLoad();
+    if (!window.THEMES) { try { await themeLoad(); } catch (e) { } }
     const dk = today();
     const day = S.days[dk] || (S.days[dk] = { words: [], sents: [] });
     if (typeof forceTheme === 'string' && day.pack && day.pack.th !== forceTheme && day.pack.ids) {
@@ -1909,16 +1910,31 @@ async function genDaily(forceTheme) {
         }
         return lists[lists.length - 1] || [];
       };
+      const phPick = (tid, n) => {
+        const mine = cefrIdx(cefrLv());
+        const pool = [];
+        (themes() || []).forEach(t => (t.p || []).forEach(x => { if (x && x[0]) pool.push({ x: x, th: t.id }); }));
+        for (const tol of [0, 1, 2]) {
+          const ok = pool.filter(q => Math.abs(cefrIdx(cefrWord(q.x[0])) - mine) <= tol && !usedW.has(String(q.x[0]).toLowerCase()));
+          if (ok.length >= n) {
+            const tf = ok.filter(q => q.th === tid);
+            const list = tf.length >= n ? tf : ok;
+            return pickN(list.map(q => q.x), dayN * 7, n, usedW).map(x => x[0]);
+          }
+        }
+        const fb = ((tid && themeById(tid) ? themeById(tid).p : null) || D.p || []);
+        return pickN(band([fb, D.p], n), dayN * 7, n, usedW).map(x => x[0]);
+      };
       if (th) {
         day.theme = th.id;
         pw = pickN(band([th.w, D.w], 3), dayN * 5, 3, usedW).map(x => x[0]);
-        pp = pickN(band([th.p, D.p], 2), dayN * 7, 2, usedW).map(x => x[0]);
+        pp = phPick(th.id, 2);
         ps = await pickSents(th.t || [], dayN, usedS, 5);
       } else {
         if (!(D.w || []).length || !(D.p || []).length) throw new Error('EMPTY');
         day.theme = '';
         pw = pickN(band([D.w], 3), dayN * 5, 3, usedW).map(x => x[0]);
-        pp = pickN(band([D.p], 2), dayN * 7, 2, usedW).map(x => x[0]);
+        pp = phPick('', 2);
         ps = await pickSents(null, dayN, usedS, 5);
       }
       day.pack = { th: day.theme || '', w: pw, p: pp, s: ps, v: 2 };
@@ -1927,11 +1943,17 @@ async function genDaily(forceTheme) {
     const packTh = themeById(day.pack.th);
     const D = window.DAILY || {};
     const srcW = packTh ? (packTh.w || []) : (D.w || []);
-    const srcP = packTh ? (packTh.p || []) : (D.p || []);
+    const findP = k => {
+      let hit = null;
+      if (packTh) hit = (packTh.p || []).find(x => x[0] === k);
+      if (!hit) (themes() || []).forEach(t => (t.p || []).forEach(x => { if (!hit && x && x[0] === k) hit = x; }));
+      if (!hit) hit = (D.p || []).find(x => x[0] === k);
+      return hit;
+    };
     const bw = S.words.filter(w => !isPhr(w)).length, bp = S.words.filter(isPhr).length, bs = S.sents.length;
     const pids = day.pack.ids || (day.pack.ids = { w: [], s: [] });
     (day.pack.w || []).forEach(k => { const it = srcW.find(x => x[0] === k); if (it) { const w = addWord(dWord(it, 'word')); if (w && w.added === dk && pids.w.indexOf(w.id) < 0) pids.w.push(w.id); } });
-    (day.pack.p || []).forEach(k => { const it = srcP.find(x => x[0] === k); if (it) { const w = addWord(dWord(it, 'phrasal')); if (w && w.added === dk && pids.w.indexOf(w.id) < 0) pids.w.push(w.id); } });
+    (day.pack.p || []).forEach(k => { const it = findP(k); if (it) { const w = addWord(dWord(it, 'phrasal')); if (w && w.added === dk && pids.w.indexOf(w.id) < 0) pids.w.push(w.id); } });
     for (const ref of (day.pack.s || [])) {
       if (!window.BANKD[ref[0]]) await bLoad([ref[0]]);
       const row = (window.BANKD[ref[0]] || [])[ref[1]];
