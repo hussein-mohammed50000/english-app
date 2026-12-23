@@ -7,7 +7,7 @@ header{position:sticky;top:0;z-index:5;display:flex;justify-content:space-betwee
 .sub{color:var(--mut);font-size:13px}
 .pill{background:var(--card);border:1px solid var(--line);padding:4px 12px;border-radius:999px;color:var(--mut);font-size:13px}
 main{padding:14px 14px 100px;max-width:560px;margin:0 auto}
-nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:#101831f2;backdrop-filter:blur(10px);border-top:1px solid var(--line);padding:6px 6px calc(6px + env(safe-area-inset-bottom));z-index:6;overflow-x:auto;scrollbar-width:none}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:#101831f2;backdrop-filter:blur(10px);border-top:1px solid var(--line);padding:6px 6px calc(6px + env(safe-area-inset-bottom));z-index:6}
 nav button{flex:1;background:none;border:0;color:var(--mut);padding:6px 2px;font:inherit;font-size:11.5px;display:flex;flex-direction:column;align-items:center;gap:2px;border-radius:12px}
 nav button svg{width:24px;height:24px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 nav button.on{color:var(--ac);background:#2dd4a71a;font-weight:700}
@@ -110,7 +110,7 @@ a.go{display:block;color:inherit;text-decoration:none}
 .guide .gl{display:flex;gap:8px;margin-top:10px}.guide .gl a{flex:1;text-align:center;text-decoration:none;display:block}
 .exg{background:none;border:0;color:var(--ac2,#38bdf8);font-size:13px;padding:0 6px;text-decoration:underline}
 .en{unicode-bidi:isolate;direction:ltr;display:inline-block}
-nav button{font-size:11.5px;padding:10px 1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:0 0 auto;min-width:62px}
+nav button{font-size:11.5px;padding:10px 1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .stats{display:flex;gap:10px}.stats>div{flex:1;background:#0c1329;border:1px solid var(--line);border-radius:14px;padding:10px;text-align:center}.stats b{display:block;font-size:22px;color:var(--ac)}.stats small{color:var(--mut);font-size:12px}
 .row2{display:flex;gap:8px;align-items:center;margin:8px 0}.row2>*{flex:1}
 .it{border-top:1px solid var(--line);padding:10px 0;cursor:pointer}.it:first-of-type{border-top:0}
@@ -185,3 +185,13 @@ textarea{resize:vertical}
 .noc{background:rgba(248,113,113,.15);color:#fca5a5}
 .seg.thseg{flex-wrap:nowrap;overflow-x:auto;padding-bottom:6px;-webkit-overflow-scrolling:touch}
 .seg.thseg button{flex:0 0 auto;white-space:nowrap;font-size:13px;padding:8px 12px;border-radius:12px}
+
+/* القراية: نصوص طويلة */
+.rdcard{padding:16px 18px}
+.rdtext{direction:ltr;text-align:left;font-size:16px;line-height:1.85;color:#e8eefc}
+.rdp{margin:0 0 14px}
+.rdp:last-child{margin-bottom:0}
+.rdg{display:flex;gap:10px;align-items:baseline;padding:6px 0;border-bottom:1px solid rgba(255,255,255,.06);direction:ltr;text-align:left}
+.rdg:last-child{border-bottom:0}
+.rdg b{color:var(--ac);min-width:120px}
+.rdg span{direction:rtl;text-align:right;color:var(--mut);flex:1}
