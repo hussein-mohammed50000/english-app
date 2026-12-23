@@ -890,6 +890,103 @@ function vPlace() {
     + '<div class="ex" dir="ltr" style="margin-top:10px">' + esc(q.q) + '</div>' + opts
     + '<button class="btn sec small" data-act="cquit" style="margin-top:10px">وقف الاختبار</button></div>';
 }
+
+// ---------- اختبار الانتقال بين المستويات ----------
+function cefrPassed() { S.cefr = S.cefr || {}; S.cefr.passed = S.cefr.passed || {}; return S.cefr.passed; }
+function cefrStat(L) {
+  const cur = cefrIdx(cefrLv()), i = cefrIdx(L), p = cefrPassed();
+  if (i < cur || p[L]) return 'done';
+  if (i === cur) return 'here';
+  return 'lock';
+}
+const EXIT_N = 3;
+function exitPool(lv) {
+  const sents = [];
+  Object.keys(window.BANKD || {}).forEach(t => (window.BANKD[t] || []).forEach(r => { if (r && r[1] && window.cefrSent(r) === lv) sents.push(r); }));
+  const words = (window.DAILYW || []).filter(w => w && w[0] && w[1] && cefrWord(w[0]) === lv);
+  return { sents: sents, words: words };
+}
+async function exitEnsure(lv) {
+  const need = EXIT_N * 4;
+  const have = () => exitPool(lv).sents.length;
+  if (have() >= need && (exitPool(lv).words.length >= EXIT_N)) return;
+  const ids = bIdx().map(t => t.id).filter(id => !(window.BANKD || {})[id]);
+  for (let i = 0; i < ids.length; i += 6) {
+    await bLoad(ids.slice(i, i + 6));
+    if (ui.exam) { ui.exam.prog = Math.round((i + 6) * 100 / Math.max(1, ids.length)); render(); }
+    if (have() >= need && exitPool(lv).words.length >= EXIT_N) break;
+  }
+}
+function exSay(t) {
+  try {
+    const u = new SpeechSynthesisUtterance(t);
+    u.lang = 'en-US'; u.rate = 0.92;
+    speechSynthesis.cancel(); speechSynthesis.speak(u);
+  } catch (e) { }
+}
+function exitBuild(lv) {
+  const P = exitPool(lv), rnd = a => a.slice().sort(() => Math.random() - .5);
+  const S6 = rnd(P.sents).slice(0, EXIT_N * 2);
+  const G6 = rnd((window.CEFR_EXIT_G || {})[lv] || []).slice(0, EXIT_N);
+  const W6 = rnd(P.words).slice(0, EXIT_N);
+  const qs = [];
+  S6.slice(0, EXIT_N).forEach(r => {
+    const others = rnd(S6.filter(x => x[0] !== r[0])).slice(0, 3).map(x => x[0]);
+    const opts = rnd([r[0]].concat(others));
+    qs.push({ sec: 0, ask: 'اسمع الجملة، وبعدين اختار اللي سمعته', say: r[0], opts: opts, a: opts.indexOf(r[0]) });
+  });
+  S6.slice(EXIT_N, EXIT_N * 2).forEach(r => {
+    const others = rnd(P.sents.filter(x => x[1] !== r[1])).slice(0, 3).map(x => x[1]);
+    const opts = rnd([r[1]].concat(others));
+    qs.push({ sec: 1, ask: 'معنى الجملة إيه؟', show: r[0], opts: opts, a: opts.indexOf(r[1]) });
+  });
+  G6.forEach(g => qs.push({ sec: 2, ask: 'اختار الصح', show: g.q, opts: g.o, a: g.a }));
+  W6.forEach(w => {
+    const others = rnd((window.DAILYW || []).filter(x => x[0] !== w[0] && cefrWord(x[0]) === lv)).slice(0, 3).map(x => x[0]);
+    const opts = rnd([w[0]].concat(others));
+    qs.push({ sec: 3, ask: 'إيه الكلمة الإنجليزية لـ «' + w[1] + '»؟', opts: opts, a: opts.indexOf(w[0]) });
+  });
+  return qs;
+}
+const EX_SEC = ['استماع', 'قراية', 'جرامر', 'مفردات'];
+function exScore() {
+  const E = ui.exam, qs = E.qs || [];
+  const secs = [0, 1, 2, 3].map(s => {
+    const idxs = qs.map((q, i) => q.sec === s ? i : -1).filter(i => i >= 0);
+    const ok = idxs.filter(i => E.ans[i] === qs[i].a).length;
+    return { s: s, n: idxs.length, ok: ok, pass: idxs.length ? ok >= Math.ceil(idxs.length * 0.66) : false };
+  });
+  const passN = secs.filter(x => x.pass).length;
+  return { secs: secs, passN: passN, pass: passN >= 3 };
+}
+function vExam() {
+  const E = ui.exam;
+  if (!E) return vCefr();
+  if (E.loading) return '<div class="card"><h2>اختبار انتقال ' + E.lv + '</h2><div class="mut">بحمّل الأسئلة من مكتبتك… ' + (E.prog || 0) + '%</div><div class="prog"><div style="width:' + (E.prog || 0) + '%"></div></div></div>';
+  const qs = E.qs || [];
+  if (!qs.length) return '<div class="card"><h2>اختبار انتقال ' + E.lv + '</h2><div class="note">مفيش محتوى كفاية على المستوى ده عشان نعمل اختبار. حمّل المكتبة الأول.</div><button class="btn" data-act="cexam" data-v="' + E.lv + '">حاول تاني</button><button class="btn sec small" data-act="cxquit">رجوع للمنهج</button></div>';
+  if (E.i >= qs.length) {
+    const R = exScore(), lvI = cefrIdx(E.lv), nx = window.CEFR[lvI + 1];
+    if (R.pass && !cefrPassed()[E.lv]) { cefrPassed()[E.lv] = today(); save(); }
+    const rows = R.secs.map(x => '<div class="pstep ' + (x.pass ? 'done' : '') + '"><div class="pnum">' + (x.pass ? '✓' : '✗') + '</div><div class="pbody"><div class="pname">' + EX_SEC[x.s] + '</div><div class="pmeta">' + x.ok + ' من ' + x.n + ' صح</div><div class="pbar"><div style="width:' + (x.n ? Math.round(x.ok * 100 / x.n) : 0) + '%"></div></div></div></div>').join('');
+    return '<div class="card"><h2>نتيجة اختبار ' + E.lv + '</h2>'
+      + '<div class="note ' + (R.pass ? 'ok' : '') + '">' + (R.pass ? 'عدّيت معيار الخروج ✓ — ' + R.passN + ' من ٤ مهارات' : 'لسه — عدّيت ' + R.passN + ' من ٤، والمطلوب ٣') + '</div>'
+      + rows
+      + '<div class="mut" style="margin-top:10px">معيار الخروج في المنهج: متنتقلش غير لما تعدّي ٣ من ٤.</div>'
+      + (R.pass && nx ? '<button class="btn" data-act="cset" data-v="' + nx + '">انقلي على ' + nx + '</button>' : '')
+      + '<button class="btn sec small" data-act="cexam" data-v="' + E.lv + '">أعد الاختبار</button><button class="btn sec small" data-act="cxquit">رجوع للمنهج</button></div>'
+      + '<div class="card"><h2>معيار خروج ' + E.lv + '</h2>' + ((window.CEFR_CRIT || {})[E.lv] || []).map(t => '<div class="mut">• ' + esc(t) + '</div>').join('') + '<div class="mut" style="margin-top:8px">الاختبار بيغطي ٤ مهارات آليًا (استماع، قراية، جرامر، مفردات). الكتابة والكلام بيتقاسوا في تبويب الكتابة وتطبيق الكلام.</div></div>';
+  }
+  const q = qs[E.i];
+  const opts = q.opts.map((o, k) => '<button class="btn sec small" data-act="cxans" data-v="' + k + '" style="margin-top:6px;' + (q.sec === 0 ? 'text-align:left;direction:ltr' : '') + '">' + esc(o) + '</button>').join('');
+  return '<div class="card"><h2>اختبار انتقال ' + E.lv + '</h2><div class="prog"><div style="width:' + Math.round(E.i * 100 / qs.length) + '%"></div></div>'
+    + '<div class="mut">سؤال ' + (E.i + 1) + ' من ' + qs.length + ' · ' + EX_SEC[q.sec] + '</div>'
+    + '<div class="mut" style="margin-top:8px">' + esc(q.ask) + '</div>'
+    + (q.say ? '<button class="btn small" data-act="exsay" data-v="' + esc(q.say) + '" style="margin-top:8px">🔊 اسمع</button>' : '')
+    + (q.show ? '<div class="ex" dir="ltr" style="margin-top:10px">' + esc(q.show) + '</div>' : '')
+    + '<div style="margin-top:10px">' + opts + '</div>'
+    + '<button class="btn sec small" data-act="cxquit" style="margin-top:12px">وقف الاختبار</button></div>';
+}
 function vCefr() {
   if (!window.CEFR) return '<div class="card"><div class="mut">بحمّل المنهج...</div></div>';
   if (!window.GRAM && !gTried) gLoad().then(ok => { if (ok) render(); });
@@ -907,11 +1004,17 @@ function vCefr() {
     + '<div class="mut">جمل المكتبة: ' + blTot + ' محمّلة من ' + bankAll + (cefrBankBusy ? ' · بيكمل تحميل' : '') + '</div></div>';
   h += window.CEFR.map((L, i) => {
     const c = cefrCounts(L), mine = cefrMyItems(L), here = i === cur;
-    return '<div class="card" style="' + (here ? 'border-color:var(--ac)' : '') + '"><h2>' + L + ' — ' + esc(window.CEFR_AR[L]) + (here ? ' · إنت هنا' : '') + '</h2>'
+    const st = cefrStat(L), prev = window.CEFR[i - 1];
+    const badge = st === 'done' ? '<span class="chip" style="border-color:var(--ac);color:var(--ac)">خلصته ✓</span>' : st === 'here' ? '<span class="chip">إنت هنا</span>' : '<span class="chip">مقفول</span>';
+    const actRow = st === 'lock'
+      ? '<div class="mut" style="margin-top:8px">مقفول — لازم تعدّي اختبار ' + prev + ' الأول.</div>'
+      : '<button class="btn ' + (here ? '' : 'sec ') + 'small" data-act="cexam" data-v="' + L + '" style="margin-top:8px">اختبار انتقال ' + L + (cefrPassed()[L] ? ' (عدّيته)' : '') + '</button>'
+        + (here ? '' : '<button class="btn sec small" data-act="cset" data-v="' + L + '" style="margin-top:6px">خلّي مستواي ' + L + '</button>');
+    return '<div class="card" style="' + (here ? 'border-color:var(--ac)' : '') + '"><h2>' + L + ' — ' + esc(window.CEFR_AR[L]) + (here ? ' · إنت هنا' : '') + ' ' + badge + '</h2>'
       + '<div class="mut">' + esc(window.CEFR_H[L] || '') + '</div>'
       + '<div class="mut">المتاح في التطبيق: ' + c.g + ' قاعدة · ' + c.l + ' مقطع استماع' + (bl[L] ? ' · ' + bl[L] + ' جملة' : '') + '</div>'
       + '<div class="mut">عندك: ' + mine + ' عنصر</div>'
-      + (here ? '' : '<button class="btn sec small" data-act="cset" data-v="' + L + '" style="margin-top:8px">خلّي مستواي ' + L + '</button>')
+      + actRow
       + '</div>';
   }).join('');
   h += '<div class="card"><h2>المستوى بيتحدد إزاي</h2><div class="mut">مفيش وسم يدوي. كل عنصر بياخد مستواه بقاعدة واحدة: صعوبته المحفوظة في التطبيق (٠/١/٢) + طول الجملة، متوسط طول الكلمات، ووجود تراكيب زي الربط والمبني للمجهول والمضارع التام والشرط. القاعدة دي شغالة على ٦ آلاف جملة وكل الكلمات والقواعد والحوارات والمقاطع.</div>'
@@ -1761,7 +1864,7 @@ function render() {
   nav(); $('#hdrDate').textContent = today();
   if (!exFixDone && (S.tab === 'rev' || S.tab === 'lib')) { if (window.THEMES) exFix(); else themeLoad().then(() => { exFix(); render(); }); }
   if (S.tab === 'bank' && !ui.bload) { const need = bCurIds().filter(i => !window.BANKD[i] && !bTried.has(i)); if (need.length) setTimeout(bShow, 0); }
-  $('#app').innerHTML = d3strip() + ({ day: vDayAll, cefr: vCefr, plan: vPlan, today: vToday, lib: vLib, bank: vBank, conv: vConv, clips: vClips, rev: vRev, lis: vLis, gram: vGram, prog: vProg, story: vStory, wr: vWrAll, me: vMe }[S.tab]() || vDayAll());
+  $('#app').innerHTML = d3strip() + ({ day: vDayAll, cefr: vCefr, exam: vExam, plan: vPlan, today: vToday, lib: vLib, bank: vBank, conv: vConv, clips: vClips, rev: vRev, lis: vLis, gram: vGram, prog: vProg, story: vStory, wr: vWrAll, me: vMe }[S.tab]() || vDayAll());
   if (S.tab === 'clips' && ui.cl) { const c = clFind(ui.cl); if (c && c.vid) ytMount(c.vid); }
 }
 
@@ -2105,7 +2208,11 @@ document.addEventListener('click', async e => {
     return;
   }
   if (act === 'bn') { ui.bn = !ui.bn; bShow(); return; }
-  if (act === 'smark') { S.bank = S.bank || {}; if (S.bank[id]) delete S.bank[id]; else S.bank[id] = today(); save(); const y2 = window.scrollY; render(); window.scrollTo(0, y2); return; }
+  if (act === 'smark') { const sid = t.dataset.id; S.bank = S.bank || {}; if (S.bank[sid]) delete S.bank[sid]; else S.bank[sid] = today(); save(); const y2 = window.scrollY; render(); window.scrollTo(0, y2); return; }
+  if (act === 'cexam') { const lv = t.dataset.v || cefrLv(); ui.exam = { lv: lv, i: 0, ans: [], qs: null, loading: 1, prog: 0 }; S.tab = 'exam'; render(); window.scrollTo(0, 0); exitEnsure(lv).then(() => { if (ui.exam && ui.exam.lv === lv) { ui.exam.qs = exitBuild(lv); ui.exam.loading = 0; render(); } }); return; }
+  if (act === 'cxans') { const E = ui.exam; if (!E || E.loading) return; E.ans[E.i] = parseInt(t.dataset.v, 10); E.i++; render(); window.scrollTo(0, 0); return; }
+  if (act === 'exsay') { exSay(t.dataset.v || ''); return; }
+  if (act === 'cxquit') { ui.exam = null; S.tab = 'cefr'; render(); window.scrollTo(0, 0); return; }
   if (act === 'bdone') { S.bank = S.bank || {}; if (S.bank[t.dataset.id]) delete S.bank[t.dataset.id]; else { S.bank[t.dataset.id] = today(); rvAdd('b:' + t.dataset.id, addDays(1), 0); } save(); const y = window.scrollY; render(); window.scrollTo(0, y); return; }
   if (act === 'bsave') { const x = bItems(t.dataset.id.replace(/-\d+$/, '')).find(z => z.id === t.dataset.id); if (x && !S.sents.some(s => s.t === x.en)) { S.sents.push({ id: uid(), t: x.en, ar: x.ar, added: today() }); save(); } t.textContent = '✓ في المكتبة'; return; }
   if (act === 'lt') { ui.lt = t.dataset.id; render(); window.scrollTo(0, 0); return; }
