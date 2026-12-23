@@ -901,9 +901,16 @@ function cefrStat(L) {
 }
 const EXIT_N = 3;
 function exitPool(lv) {
-  const sents = [];
-  Object.keys(window.BANKD || {}).forEach(t => (window.BANKD[t] || []).forEach(r => { if (r && r[1] && window.cefrSent(r) === lv) sents.push(r); }));
-  const words = (window.DAILYW || []).filter(w => w && w[0] && w[1] && cefrWord(w[0]) === lv);
+  const all = [], i = cefrIdx(lv);
+  Object.keys(window.BANKD || {}).forEach(t => (window.BANKD[t] || []).forEach(r => { if (r && r[1]) all.push(r); }));
+  const near = r => Math.abs(cefrIdx(window.cefrSent(r)) - i);
+  let sents = all.filter(r => near(r) === 0);
+  if (sents.length < EXIT_N * 2) sents = all.filter(r => near(r) <= 1);
+  if (sents.length < EXIT_N * 2) sents = all.filter(r => near(r) <= 2);
+  const W = (window.DAILYW || []).filter(w => w && w[0] && w[1]);
+  let words = W.filter(w => cefrWord(w[0]) === lv);
+  if (words.length < EXIT_N) words = W.filter(w => Math.abs(cefrIdx(cefrWord(w[0])) - i) <= 1);
+  if (words.length < EXIT_N) words = W.filter(w => Math.abs(cefrIdx(cefrWord(w[0])) - i) <= 2);
   return { sents: sents, words: words };
 }
 async function exitEnsure(lv) {
@@ -956,8 +963,10 @@ function exScore() {
     const ok = idxs.filter(i => E.ans[i] === qs[i].a).length;
     return { s: s, n: idxs.length, ok: ok, pass: idxs.length ? ok >= Math.ceil(idxs.length * 0.66) : false };
   });
-  const passN = secs.filter(x => x.pass).length;
-  return { secs: secs, passN: passN, pass: passN >= 3 };
+  const avail = secs.filter(x => x.n > 0);
+  const passN = avail.filter(x => x.pass).length;
+  const need = avail.length >= 4 ? 3 : Math.max(1, avail.length - 1);
+  return { secs: secs, passN: passN, avail: avail.length, need: need, pass: passN >= need };
 }
 function vExam() {
   const E = ui.exam;
@@ -970,9 +979,9 @@ function vExam() {
     if (R.pass && !cefrPassed()[E.lv]) { cefrPassed()[E.lv] = today(); save(); }
     const rows = R.secs.map(x => '<div class="pstep ' + (x.pass ? 'done' : '') + '"><div class="pnum">' + (x.pass ? '✓' : '✗') + '</div><div class="pbody"><div class="pname">' + EX_SEC[x.s] + '</div><div class="pmeta">' + x.ok + ' من ' + x.n + ' صح</div><div class="pbar"><div style="width:' + (x.n ? Math.round(x.ok * 100 / x.n) : 0) + '%"></div></div></div></div>').join('');
     return '<div class="card"><h2>نتيجة اختبار ' + E.lv + '</h2>'
-      + '<div class="note ' + (R.pass ? 'ok' : '') + '">' + (R.pass ? 'عدّيت معيار الخروج ✓ — ' + R.passN + ' من ٤ مهارات' : 'لسه — عدّيت ' + R.passN + ' من ٤، والمطلوب ٣') + '</div>'
+      + '<div class="note ' + (R.pass ? 'ok' : '') + '">' + (R.pass ? 'عدّيت معيار الخروج ✓ — ' + R.passN + ' من ' + R.avail + ' مهارات' : 'لسه — عدّيت ' + R.passN + ' من ' + R.avail + '، والمطلوب ' + R.need) + '</div>'
       + rows
-      + '<div class="mut" style="margin-top:10px">معيار الخروج في المنهج: متنتقلش غير لما تعدّي ٣ من ٤.</div>'
+      + '<div class="mut" style="margin-top:10px">معيار الخروج في المنهج: متنتقلش غير لما تعدّي ٣ من ٤ مهارات (ولو مهارة مش متاحة في مستواك، المطلوب بيقل بواحد).</div>'
       + (R.pass && nx ? '<button class="btn" data-act="cset" data-v="' + nx + '">انقلي على ' + nx + '</button>' : '')
       + '<button class="btn sec small" data-act="cexam" data-v="' + E.lv + '">أعد الاختبار</button><button class="btn sec small" data-act="cxquit">رجوع للمنهج</button></div>'
       + '<div class="card"><h2>معيار خروج ' + E.lv + '</h2>' + ((window.CEFR_CRIT || {})[E.lv] || []).map(t => '<div class="mut">• ' + esc(t) + '</div>').join('') + '<div class="mut" style="margin-top:8px">الاختبار بيغطي ٤ مهارات آليًا (استماع، قراية، جرامر، مفردات). الكتابة والكلام بيتقاسوا في تبويب الكتابة وتطبيق الكلام.</div></div>';
