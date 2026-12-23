@@ -517,6 +517,8 @@ function dayStats() {
   const revN = (rev.ok || 0) + (rev.hard || 0) + (rev.no || 0);
   return {
     newItems: todayWords().length + todaySents().length,
+    newDone: todayWords().filter(w => (w.box || 0) > 0 || (S.bank && S.bank[w.id])).length + todaySents().filter(x => S.bank && S.bank[x.id]).length,
+    newTgt: todayWords().length + todaySents().length,
     bankToday: Object.keys(S.bank || {}).filter(k => S.bank[k] === today()).length,
     revN: revN, due0: r.due0 || 0, dueNow: rvDue().length,
     convToday: Object.keys(S.conv || {}).filter(k => S.conv[k] === today()).length,
@@ -527,7 +529,7 @@ function dayStats() {
 }
 function daySteps() {
   const s = dayStats(), t = dayT(), out = [], rd = isRevDay();
-  if (!rd) out.push({ k: 'new', n: 'جديد النهاردة', d: '٣ كلمات + عبارتين + ٥ جمل من موضوع اليوم', got: Math.min(s.newItems, 10), tgt: 10 });
+  if (!rd) out.push({ k: 'new', n: 'جديد النهاردة', d: '٣ كلمات + عبارتين + ٥ جمل من موضوع اليوم', got: Math.min(s.newDone, s.newTgt || 10), tgt: s.newTgt || 10 });
   const rvT = rd ? (s.due0 || 0) : Math.min(s.due0 || 0, 15);
   out.push({ k: 'rev', n: rd ? 'مراجعة الأسبوع' : 'مراجعة المستحق', d: !s.due0 ? 'مفيش مستحق — لو حبيت راجع بدري' : rd ? ('يوم المراجعة الخفيف: المستحق كله (' + s.due0 + ') من غير جديد') : (s.due0 > 15 ? 'المستحق ' + s.due0 + ' — هدف النهاردة ١٥ كارت بس' : 'المستحق النهاردة ' + s.due0 + ' عنصر'), got: Math.min(s.revN, rvT), tgt: rvT });
   if (!rd && t.lis) out.push({ k: 'lis', n: 'مقطع استماع', d: 'اسمع من غير نص، وبعدين جاوب', got: Math.min(s.lisToday, 1), tgt: 1 });
@@ -684,7 +686,7 @@ setInterval(() => {
 function day3Steps() {
   const s = dayStats();
   const out = [
-    { k: 'new', n: 'جديد', d: '٣ كلمات + عبارتين + ٥ جمل', got: Math.min(s.newItems, 10), tgt: 10, mins: DAY3.new },
+    { k: 'new', n: 'جديد', d: '٣ كلمات + عبارتين + ٥ جمل', got: Math.min(s.newDone, s.newTgt || 10), tgt: s.newTgt || 10, mins: DAY3.new },
     { k: 'rev', n: 'مراجعة', d: '١٥ كارت بس من المستحق', got: Math.min(s.revN, 15), tgt: Math.min(s.due0 || 0, 15), mins: DAY3.rev },
     { k: 'lis', n: 'استماع سريع', d: 'مقطع واحد من غير نص', got: Math.min(s.lisToday, 1), tgt: 1, mins: DAY3.lis }
   ];
@@ -1163,7 +1165,7 @@ function vToday() {
   ${f ? `<div class="note ok">✓ اتحفظ في المكتبة: ${f.w} كلمة، ${f.p} عبارة، ${f.s} جملة.<div class="row2"><button class="btn sec small" data-act="tolib" data-id="all">افتح المكتبة</button></div></div>` : ''}</div>
   ${twW.length ? `<div class="card"><h2>كلمات اليوم (${twW.length})</h2><div class="mut">✓ محفوظة في المكتبة › كلمات</div>${twW.map(w => `<div class="it" data-act="open" data-id="${w.id}">${ui.open === w.id ? wordCard(w, true) : wordCard(w, false)}</div>`).join('')}</div>` : ''}
   ${twP.length ? `<div class="card"><h2>عبارات اليوم (${twP.length})</h2><div class="mut">✓ محفوظة في المكتبة › عبارات و phrasal verbs</div>${twP.map(w => `<div class="it" data-act="open" data-id="${w.id}">${ui.open === w.id ? wordCard(w, true) : wordCard(w, false)}</div>`).join('')}</div>` : ''}
-  ${ts.length ? `<div class="card"><h2>جمل اليوم (${ts.length})</h2><div class="mut">✓ محفوظة في المكتبة › جمل</div>${ts.map(s => sentCard(s, false)).join('')}<button class="btn sec small" data-act="tolib" data-id="sents">شوف كل الجمل في المكتبة</button></div>` : ''}
+  ${ts.length ? `<div class="card"><h2>جمل اليوم (${ts.length})</h2><div class="mut">✓ محفوظة في المكتبة › جمل · علّم على اللي حفظتها</div>${ts.map(s => sentCard(s, false) + `<button class="btn sec small" data-act="smark" data-id="${s.id}" style="margin:-6px 0 12px">${S.bank && S.bank[s.id] ? '✓ حفظتها' : 'علّم إني حفظتها'}</button>`).join('')}<button class="btn sec small" data-act="tolib" data-id="sents">شوف كل الجمل في المكتبة</button></div>` : ''}
   <div class="card"><h2>ضيف كلمة أو عبارة أو جملة</h2><form id="addForm"><input name="w" placeholder="كلمة أو عبارة أو جملة بالإنجليزي" dir="ltr" autocomplete="off"><button class="btn sec">ضيف وهات الشرح</button></form><div class="mut" id="addMsg"></div></div>`;
 }
 function vLib() {
@@ -2103,6 +2105,7 @@ document.addEventListener('click', async e => {
     return;
   }
   if (act === 'bn') { ui.bn = !ui.bn; bShow(); return; }
+  if (act === 'smark') { S.bank = S.bank || {}; if (S.bank[id]) delete S.bank[id]; else S.bank[id] = today(); save(); const y2 = window.scrollY; render(); window.scrollTo(0, y2); return; }
   if (act === 'bdone') { S.bank = S.bank || {}; if (S.bank[t.dataset.id]) delete S.bank[t.dataset.id]; else { S.bank[t.dataset.id] = today(); rvAdd('b:' + t.dataset.id, addDays(1), 0); } save(); const y = window.scrollY; render(); window.scrollTo(0, y); return; }
   if (act === 'bsave') { const x = bItems(t.dataset.id.replace(/-\d+$/, '')).find(z => z.id === t.dataset.id); if (x && !S.sents.some(s => s.t === x.en)) { S.sents.push({ id: uid(), t: x.en, ar: x.ar, added: today() }); save(); } t.textContent = '✓ في المكتبة'; return; }
   if (act === 'lt') { ui.lt = t.dataset.id; render(); window.scrollTo(0, 0); return; }
