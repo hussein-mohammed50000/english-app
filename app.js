@@ -837,6 +837,24 @@ function cefrMyItems(lv) {
   const sn = S.sents.filter(x => cefrSent([x.t, x.ar, 0]) === lv).length;
   return w + sn;
 }
+let cefrBankBusy = false;
+function cefrBankAll() {
+  if (cefrBankBusy) return;
+  const ids = bIdx().map(t => t.id).filter(id => !(window.BANKD || {})[id]);
+  if (!ids.length) return;
+  cefrBankBusy = true;
+  (async () => {
+    try {
+      for (let i = 0; i < ids.length; i += 6) {
+        await bLoad(ids.slice(i, i + 6));
+        await new Promise(r => setTimeout(r, 80));
+        if (ui.place) break;
+      }
+    } catch (e) { }
+    cefrBankBusy = false;
+    if (S.tab === 'cefr') render();
+  })();
+}
 function cefrBankLoaded() {
   const out = {}; (window.CEFR || []).forEach(l => out[l] = 0);
   Object.keys(window.BANKD || {}).forEach(t => (window.BANKD[t] || []).forEach(r => { const l = cefrSent(r); if (out[l] != null) out[l]++; }));
@@ -874,19 +892,22 @@ function vCefr() {
   if (!window.CEFR) return '<div class="card"><div class="mut">بحمّل المنهج...</div></div>';
   if (!window.GRAM && !gTried) gLoad().then(ok => { if (ok) render(); });
   if (!window.LIS && !lisTried) lisLoad().then(ok => { if (ok) render(); });
+  cefrBankAll();
   if (ui.place) return vPlace();
   const lv = cefrLv(), cur = cefrIdx(lv), bl = cefrBankLoaded();
   const blTot = Object.keys(bl).reduce((a, k) => a + bl[k], 0);
+  const bankAll = bTotal();
   const has = S.cefr && S.cefr.lv;
   let h = '<div class="card"><h2>المنهج</h2><div class="mut">ست مستويات من A1 لـC2. كل مستوى فيه وقته وهدفه، والتطبيق بياخد من مستواك بس.</div>'
     + '<div class="stats"><div><b>' + lv + '</b><small>مستواك</small></div><div><b>' + esc(window.CEFR_AR[lv]) + '</b><small>الاسم</small></div><div><b>' + cefrMyItems(lv) + '</b><small>عنصر عندك في المستوى</small></div></div>'
     + (has ? '' : '<div class="note">لسه ما عملتش اختبار المستوى. خمس دقايق ويقولك تبدأ منين.</div>')
-    + '<button class="btn" data-act="cplace">' + (has ? 'عيد اختبار المستوى' : 'اعمل اختبار المستوى (٥ دقايق)') + '</button></div>';
+    + '<button class="btn" data-act="cplace">' + (has ? 'عيد اختبار المستوى' : 'اعمل اختبار المستوى (٥ دقايق)') + '</button>'
+    + '<div class="mut">جمل المكتبة: ' + blTot + ' محمّلة من ' + bankAll + (cefrBankBusy ? ' · بيكمل تحميل' : '') + '</div></div>';
   h += window.CEFR.map((L, i) => {
     const c = cefrCounts(L), mine = cefrMyItems(L), here = i === cur;
     return '<div class="card" style="' + (here ? 'border-color:var(--ac)' : '') + '"><h2>' + L + ' — ' + esc(window.CEFR_AR[L]) + (here ? ' · إنت هنا' : '') + '</h2>'
       + '<div class="mut">' + esc(window.CEFR_H[L] || '') + '</div>'
-      + '<div class="mut">المتاح في التطبيق: ' + c.g + ' قاعدة · ' + c.l + ' مقطع استماع' + (blTot ? (bl[L] ? ' · ' + bl[L] + ' جملة (من المحمّل)' : '') : ' · جمل المكتبة: …') + '</div>'
+      + '<div class="mut">المتاح في التطبيق: ' + c.g + ' قاعدة · ' + c.l + ' مقطع استماع' + (bl[L] ? ' · ' + bl[L] + ' جملة' : '') + '</div>'
       + '<div class="mut">عندك: ' + mine + ' عنصر</div>'
       + (here ? '' : '<button class="btn sec small" data-act="cset" data-v="' + L + '" style="margin-top:8px">خلّي مستواي ' + L + '</button>')
       + '</div>';
@@ -1868,16 +1889,23 @@ async function genDaily(forceTheme) {
       const dayN = dayNo();
       const D = window.DAILY || {};
       let pw = [], pp = [], ps = [];
+      const myLvI = cefrIdx(cefrLv());
+      const band = (list, n) => {
+        const exact = list.filter(it => cefrIdx(cefrWord(it[0])) === myLvI);
+        if (exact.length >= n) return exact;
+        const near = list.filter(it => Math.abs(cefrIdx(cefrWord(it[0])) - myLvI) <= 1);
+        return near.length >= n ? near : list;
+      };
       if (th) {
         day.theme = th.id;
-        pw = pickN(th.w, dayN * 5, 3, usedW).map(x => x[0]);
-        pp = pickN(th.p, dayN * 7, 2, usedW).map(x => x[0]);
+        pw = pickN(band(th.w, 3), dayN * 5, 3, usedW).map(x => x[0]);
+        pp = pickN(band(th.p, 2), dayN * 7, 2, usedW).map(x => x[0]);
         ps = await pickSents(th.t || [], dayN, usedS, 5);
       } else {
         if (!(D.w || []).length || !(D.p || []).length) throw new Error('EMPTY');
         day.theme = '';
-        pw = pickN(D.w, dayN * 5, 3, usedW).map(x => x[0]);
-        pp = pickN(D.p, dayN * 7, 2, usedW).map(x => x[0]);
+        pw = pickN(band(D.w, 3), dayN * 5, 3, usedW).map(x => x[0]);
+        pp = pickN(band(D.p, 2), dayN * 7, 2, usedW).map(x => x[0]);
         ps = await pickSents(null, dayN, usedS, 5);
       }
       day.pack = { th: day.theme || '', w: pw, p: pp, s: ps, v: 2 };
