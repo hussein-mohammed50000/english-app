@@ -152,3 +152,19 @@ window.CEFR_EXIT_G = {
     { q: 'His prose is ___ — not a word wasted.', o: ['economical', 'economic', 'economy', 'economist'], a: 0 }
   ]
 };
+
+// ---------- معيار الكتابة لكل مستوى (من المنهج) ----------
+window.WR_STD = {
+  A1: { words: [25, 50], struct: '٥–٨ جمل عن نفسك أو يومك، أو رسالة سطرين.', links: ['and', 'but', 'because', 'so'], minLinks: 2, minParas: 1,
+    crit: ['الطول: من ٢٥ لـ٥٠ كلمة', 'جمل كاملة فيها فاعل وفعل', 'روابط بسيطة: and / but / because / so', 'مفهومة من أول قراية حتى لو فيها أخطاء'] },
+  A2: { words: [50, 80], struct: 'إيميل قصير: تحية، المشكلة أو الطلب، خاتمة.', links: ['because', 'so', 'but', 'after', 'before', 'then', 'also'], minLinks: 3, minParas: 2,
+    crit: ['الطول: من ٥٠ لـ٨٠ كلمة', 'ماضي بسيط ومضارع صح في نفس النص', 'روابط تربط الجمل: because / so / then / after', 'مقدمة وخاتمة واضحين'] },
+  B1: { words: [120, 150], struct: 'رأي + سببين + مثال، في فقرات.', links: ['however', 'although', 'because', 'in addition', 'for example', 'so that', 'while', 'instead'], minLinks: 4, minParas: 3,
+    crit: ['الطول: من ١٢٠ لـ١٥٠ كلمة', 'رأي واضح + سببين على الأقل', 'روابط متنوعة مش مكررة', 'مقسم لفقرات (مقدمة / جسم / خاتمة)'] },
+  B2: { words: [200, 250], struct: 'مقال: مقدمة، حجة، ضد-رأي، خلاصة.', links: ['however', 'whereas', 'in fact', 'moreover', 'as a result', 'on the other hand', 'despite', 'therefore', 'while'], minLinks: 5, minParas: 4,
+    crit: ['الطول: من ٢٠٠ لـ٢٥٠ كلمة', 'ترتيب واضح: مقدمة، حجة، ضد-رأي، خلاصة', 'جمل متنوعة الطول (مش كلها قصيرة)', 'روابط متقدمة (however / whereas / despite / as a result)', 'دقة: أخطاء قليلة مش مانعة للفهم'] },
+  C1: { words: [250, 300], struct: 'تقرير أو مقال بحجة مترابطة وأسلوب واحد.', links: ['nevertheless', 'consequently', 'in contrast', 'arguably', 'to some extent', 'moreover', 'whereas', 'hence'], minLinks: 6, minParas: 4,
+    crit: ['الطول: من ٢٥٠ لـ٣٠٠ كلمة', 'حجة مترابطة من أولها لآخرها', 'أسلوب واحد متسق (مش خليط رسمي وعامي)', 'دقة في اختيار الكلمة', 'روابط وتنظيم على مستوى الفقرة'] },
+  C2: { words: [300, 400], struct: 'نص أكاديمي أو أدبي بأسلوب شخصي واضح.', links: ['notwithstanding', 'insofar as', 'by and large', 'albeit', 'consequently', 'moreover'], minLinks: 5, minParas: 4,
+    crit: ['الطول: من ٣٠٠ لـ٤٠٠ كلمة', 'بناء حجة على مستوى النص كله', 'دقة واقتصاد في الكلمات', 'تحكم في الأسلوب والنبرة', 'تحرير: مفيش تكرار ولا حشو'] }
+};
