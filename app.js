@@ -689,7 +689,6 @@ function day3Steps() {
   const out = [
     { k: 'new', n: 'جديد', d: '٣ كلمات + عبارتين + ٥ جمل', got: Math.min(s.newDone, s.newTgt || 10), tgt: s.newTgt || 10, mins: DAY3.new },
     { k: 'rev', n: 'مراجعة', d: '١٥ كارت بس من المستحق', got: Math.min(s.revN, 15), tgt: Math.min(s.due0 || 0, 15), mins: DAY3.rev },
-    { k: 'read', n: 'قراية', d: 'نص قصير + أسئلة فهم', got: Math.min(s.readToday, 1), tgt: 1, mins: 8 },
     { k: 'lis', n: 'استماع سريع', d: 'مقطع واحد من غير نص', got: Math.min(s.lisToday, 1), tgt: 1, mins: DAY3.lis }
   ];
   out.forEach(x => { x.done = x.tgt === 0 ? true : x.got >= x.tgt; });
@@ -729,9 +728,15 @@ function vDay3() {
     + '</div>'
     + '<div class="card"><h2>الخطوات</h2>' + L2.map(d3row).join('') + '<div class="mut" style="margin-top:10px">كل خطوة بمؤقتها. لو الوقت خلص، اللي عملته محسوب وكمّل عادي.</div></div>';
 }
+function vDayExtraRead() {
+  const s = dayStats(), done = s.readToday > 0;
+  return '<div class="card"><h2>لو عندك وقت زيادة</h2><div class="mut">حاجات اختيارية بره الـ٣٠ دقيقة. مش جزء من خطة النهاردة.</div>'
+    + '<div class="pstep ' + (done ? 'done' : '') + '"><div class="pnum">' + (done ? '✓' : '📖') + '</div><div class="pbody"><div class="pname">قراية · ٨ دقايق</div><div class="pmeta">نص قصير + أسئلة فهم' + (done ? ' · خلصت نص النهاردة' : '') + '</div>'
+    + '<button class="btn sec small" data-act="d3go" data-id="read" style="margin-top:6px">' + (done ? 'افتح تاني' : 'اقرا نص') + '</button></div></div></div>';
+}
 function vDayAll() {
   let h = vDay3() + '<button class="btn sec" data-act="dextra">' + (ui.extra ? '↑ اقفل الزيادة' : '＋ لو عندك وقت زيادة') + '</button>';
-  if (ui.extra) h += vDay() + vToday() + vStory();
+  if (ui.extra) h += vDayExtraRead() + vDay() + vToday() + vStory();
   return h;
 }
 
