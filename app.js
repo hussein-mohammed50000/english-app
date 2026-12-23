@@ -517,6 +517,7 @@ function dayStats() {
   const revN = (rev.ok || 0) + (rev.hard || 0) + (rev.no || 0);
   return {
     newItems: todayWords().length + todaySents().length,
+    readToday: Object.keys((S.read && S.read.done) || {}).filter(k => S.read.done[k] === today()).length,
     newDone: todayWords().filter(w => (w.box || 0) > 0 || (S.bank && S.bank[w.id])).length + todaySents().filter(x => S.bank && S.bank[x.id]).length,
     newTgt: todayWords().length + todaySents().length,
     bankToday: Object.keys(S.bank || {}).filter(k => S.bank[k] === today()).length,
@@ -688,6 +689,7 @@ function day3Steps() {
   const out = [
     { k: 'new', n: 'جديد', d: '٣ كلمات + عبارتين + ٥ جمل', got: Math.min(s.newDone, s.newTgt || 10), tgt: s.newTgt || 10, mins: DAY3.new },
     { k: 'rev', n: 'مراجعة', d: '١٥ كارت بس من المستحق', got: Math.min(s.revN, 15), tgt: Math.min(s.due0 || 0, 15), mins: DAY3.rev },
+    { k: 'read', n: 'قراية', d: 'نص قصير + أسئلة فهم', got: Math.min(s.readToday, 1), tgt: 1, mins: 8 },
     { k: 'lis', n: 'استماع سريع', d: 'مقطع واحد من غير نص', got: Math.min(s.lisToday, 1), tgt: 1, mins: DAY3.lis }
   ];
   out.forEach(x => { x.done = x.tgt === 0 ? true : x.got >= x.tgt; });
@@ -718,7 +720,7 @@ function vDay3() {
   const L2 = day3Steps(), doneN = L2.filter(x => x.done).length, all = doneN === L2.length;
   const mins = L2.reduce((a, x) => a + x.mins, 0);
   return '<div class="card"><h2>خطة النهاردة</h2>'
-    + '<div class="mut">' + (all ? 'خلصت النهاردة ✓' : '٣ خطوات · حوالي ' + mins + ' دقيقة') + ' · ' + doneN + ' من ' + L2.length + ' خلصوا</div>'
+    + '<div class="mut">' + (all ? 'خلصت النهاردة ✓' : L2.length + ' خطوات · حوالي ' + mins + ' دقيقة') + ' · ' + doneN + ' من ' + L2.length + ' خلصوا</div>'
     + '<div class="prog"><div style="width:' + Math.round(doneN * 100 / L2.length) + '%"></div></div>'
     + '<div class="mut">مستواك: <b>' + cefrLv() + '</b> · الجديد بيتجاب من مستواك · <button class="btn sec small" data-act="dtab" data-id="cefr">المنهج</button></div>'
     + (all ? '<div class="note ok">خلصت النهاردة ✓ اللي جاي اختياري. لو عندك وقت زيادة افتحه تحت.</div>'
@@ -891,6 +893,62 @@ function vPlace() {
     + '<button class="btn sec small" data-act="cquit" style="margin-top:10px">وقف الاختبار</button></div>';
 }
 
+// ---------- القراية: نصوص طويلة + أسئلة فهم ----------
+const readTried = true;
+const readLoad = () => Promise.resolve(!!window.READ);
+const readIdx = () => window.READ || [];
+const readFind = id => readIdx().filter(x => x.id === id)[0];
+function readState() { S.read = S.read || {}; S.read.done = S.read.done || {}; S.read.ans = S.read.ans || {}; return S.read; }
+function readNear() {
+  const i = cefrIdx(cefrLv());
+  const all = readIdx();
+  const near = all.filter(r => Math.abs(cefrIdx(r.lv) - i) <= 1);
+  return (near.length ? near : all).slice().sort((a, b) => Math.abs(cefrIdx(a.lv) - i) - Math.abs(cefrIdx(b.lv) - i));
+}
+function vRead() {
+  if (!window.READ) { if (!readTried) readLoad().then(ok => { if (ok) render(); }); return '<div class="card"><div class="mut">بحمّل النصوص…</div></div>'; }
+  const L2 = readNear(), st = readState();
+  const doneN = L2.filter(r => st.done[r.id]).length;
+  const rows = L2.map(r => {
+    const words = String(r.text).split(/\s+/).length;
+    const ans = st.ans[r.id] || {}, ok = r.q.filter((q, i) => ans[i] === q.a).length;
+    const fin = r.q.every((q, i) => ans[i] != null);
+    return '<div class="it" data-act="rdopen" data-id="' + r.id + '"><div class="wh"><div><b>' + esc(r.t) + '</b></div><span class="chip">' + r.lv + '</span></div>'
+      + '<div class="mut">' + words + ' كلمة · حوالي ' + r.min + ' دقايق قراية' + (fin ? ' · ' + ok + ' من ' + r.q.length + ' في الأسئلة' : '') + (st.done[r.id] ? ' · خلصته ✓' : '') + '</div></div>';
+  }).join('');
+  return '<div class="card"><h2>القراية</h2><div class="mut">نصوص حقيقية بمستواك، مش جمل. اقرا النص كامل الأول من غير ما توقف، وبعدين جاوب أسئلة الفهم. الكلمات الصعبة تحت النص بمعناها بالمصري.</div>'
+    + '<div class="stats"><div><b>' + L2.length + '</b><small>نص لمستواك</small></div><div><b>' + doneN + '</b><small>خلصتهم</small></div></div>'
+    + '<button class="btn" data-act="rdrand">اقرا نص عشوائي</button></div>'
+    + '<div class="card"><h2>النصوص (' + L2.length + ')</h2>' + (rows || '<div class="mut">مفيش نصوص لسه.</div>') + '</div>';
+}
+function vReadOne() {
+  const r = readFind(ui.rd);
+  if (!r) { ui.rd = null; return vRead(); }
+  const st = readState(), ans = st.ans[r.id] || {};
+  const words = String(r.text).split(/\s+/).length;
+  const paras = String(r.text).split(/\n+/).map(t => '<p class="rdp">' + esc(t) + '</p>').join('');
+  const gl = (r.gl || []).map(g => '<div class="rdg"><b dir="ltr">' + esc(g[0]) + '</b><span>' + esc(g[1]) + '</span></div>').join('');
+  const answered = r.q.filter((q, i) => ans[i] != null).length;
+  const okN = r.q.filter((q, i) => ans[i] === q.a).length;
+  const qs = r.q.map((q, i) => {
+    const picked = ans[i];
+    const opts = q.o.map((o, k) => {
+      let cls = 'btn sec small';
+      if (picked != null) { if (k === q.a) cls = 'btn small'; else if (k === picked) cls = 'btn del small'; }
+      return '<button class="' + cls + '" data-act="rdans" data-v="' + i + ':' + k + '" style="margin-top:6px;text-align:left;direction:ltr">' + esc(o) + '</button>';
+    }).join('');
+    return '<div class="card"><div class="mut">سؤال ' + (i + 1) + ' من ' + r.q.length + '</div><div style="margin:6px 0" dir="ltr">' + esc(q.q) + '</div>' + opts + '</div>';
+  }).join('');
+  return '<div class="card"><div class="row2"><button class="btn sec small" data-act="rdback">→ كل النصوص</button></div><h2>' + esc(r.t) + '</h2>'
+    + '<div class="mut"><span class="chip">' + r.lv + '</span> ' + words + ' كلمة · حوالي ' + r.min + ' دقايق</div>'
+    + '<div class="mut" style="margin-top:8px">اقرا من غير ما توقف. بعدين انزل للأسئلة.</div></div>'
+    + '<div class="card rdcard"><div class="rdtext">' + paras + '</div></div>'
+    + (gl ? '<div class="card"><h2>كلمات صعبة</h2>' + gl + '</div>' : '')
+    + '<div class="card"><h2>الفهم</h2><div class="mut">' + (answered ? answered + ' من ' + r.q.length + ' اتجاوبوا · ' + okN + ' صح' : 'لسه ما جاوبتش') + '</div>'
+    + (answered === r.q.length ? '<div class="note ok">نتيجتك: ' + okN + ' من ' + r.q.length + (okN >= r.q.length - 1 ? ' — فهمك للنص كويس' : ' — اقرا النص تاني للأجزاء اللي غلطت فيها') + '</div>' : '')
+    + '<button class="btn ' + (st.done[r.id] ? 'sec ' : '') + '" data-act="rddone" data-id="' + r.id + '">' + (st.done[r.id] ? '✓ خلصت النص ده' : 'علّم إني خلصت النص') + '</button></div>'
+    + qs;
+}
 // ---------- اختبار الانتقال بين المستويات ----------
 function cefrPassed() { S.cefr = S.cefr || {}; S.cefr.passed = S.cefr.passed || {}; return S.cefr.passed; }
 function cefrStat(L) {
@@ -1256,7 +1314,7 @@ function vLisOne(id) {
 }
 
 // ---------- views ----------
-const TABS = [['day', 'النهاردة'], ['cefr', 'المنهج'], ['rev', 'مراجعة'], ['wr', 'كتابة'], ['lis', 'استماع'], ['bank', 'جمل'], ['gram', 'قواعد'], ['conv', 'حوارات'], ['clips', 'مقاطع'], ['lib', 'مكتبة'], ['prog', 'تقدمي'], ['me', 'إعدادات']];
+const TABS = [['day', 'النهاردة'], ['cefr', 'المنهج'], ['rev', 'مراجعة'], ['wr', 'كتابة'], ['read', 'قراية'], ['lis', 'استماع'], ['bank', 'جمل'], ['gram', 'قواعد'], ['conv', 'حوارات'], ['clips', 'مقاطع'], ['lib', 'مكتبة'], ['prog', 'تقدمي'], ['me', 'إعدادات']];
 function nav() { $('#tabs').innerHTML = TABS.map(([k, n]) => `<button data-tab="${k}" class="${S.tab === k ? 'on' : ''}">${n}</button>`).join(''); }
 function wordCard(w, full) {
   return `<div class="wcard"><div class="wh"><div>${L(w.w)} <span class="kd">${KIND_AR[kindOf(w)]}</span>${kindOf(w) === 'word' ? ` <span class="mut">${esc(w.pos || '')}</span>` : ''}</div><div class="ar">${esc(w.ar || (w.enriched === false ? 'لسه من غير شرح' : ''))}</div></div>
@@ -1874,7 +1932,7 @@ function render() {
   nav(); $('#hdrDate').textContent = today();
   if (!exFixDone && (S.tab === 'rev' || S.tab === 'lib')) { if (window.THEMES) exFix(); else themeLoad().then(() => { exFix(); render(); }); }
   if (S.tab === 'bank' && !ui.bload) { const need = bCurIds().filter(i => !window.BANKD[i] && !bTried.has(i)); if (need.length) setTimeout(bShow, 0); }
-  $('#app').innerHTML = d3strip() + ({ day: vDayAll, cefr: vCefr, exam: vExam, plan: vPlan, today: vToday, lib: vLib, bank: vBank, conv: vConv, clips: vClips, rev: vRev, lis: vLis, gram: vGram, prog: vProg, story: vStory, wr: vWrAll, me: vMe }[S.tab]() || vDayAll());
+  $('#app').innerHTML = d3strip() + ({ day: vDayAll, cefr: vCefr, exam: vExam, read: vRead, plan: vPlan, today: vToday, lib: vLib, bank: vBank, conv: vConv, clips: vClips, rev: vRev, lis: vLis, gram: vGram, prog: vProg, story: vStory, wr: vWrAll, me: vMe }[S.tab]() || vDayAll());
   if (S.tab === 'clips' && ui.cl) { const c = clFind(ui.cl); if (c && c.vid) ytMount(c.vid); }
 }
 
@@ -2219,6 +2277,11 @@ document.addEventListener('click', async e => {
   }
   if (act === 'bn') { ui.bn = !ui.bn; bShow(); return; }
   if (act === 'smark') { const sid = t.dataset.id; S.bank = S.bank || {}; if (S.bank[sid]) delete S.bank[sid]; else S.bank[sid] = today(); save(); const y2 = window.scrollY; render(); window.scrollTo(0, y2); return; }
+  if (act === 'rdopen') { ui.rd = t.dataset.id; render(); window.scrollTo(0, 0); return; }
+  if (act === 'rdback') { ui.rd = null; render(); window.scrollTo(0, 0); return; }
+  if (act === 'rdrand') { const L2 = readNear().filter(r => !readState().done[r.id]); const pick = (L2.length ? L2 : readNear())[Math.floor(Math.random() * (L2.length || readNear().length))]; if (pick) { ui.rd = pick.id; render(); window.scrollTo(0, 0); } return; }
+  if (act === 'rdans') { const parts = String(t.dataset.v || '').split(':'); const qi = +parts[0], ci = +parts[1]; const st2 = readState(); st2.ans[ui.rd] = st2.ans[ui.rd] || {}; if (st2.ans[ui.rd][qi] == null) st2.ans[ui.rd][qi] = ci; save(); render(); return; }
+  if (act === 'rddone') { const st2 = readState(); const rid = t.dataset.id; if (st2.done[rid]) delete st2.done[rid]; else st2.done[rid] = today(); save(); render(); return; }
   if (act === 'cexam') { const lv = t.dataset.v || cefrLv(); ui.exam = { lv: lv, i: 0, ans: [], qs: null, loading: 1, prog: 0 }; S.tab = 'exam'; render(); window.scrollTo(0, 0); exitEnsure(lv).then(() => { if (ui.exam && ui.exam.lv === lv) { ui.exam.qs = exitBuild(lv); ui.exam.loading = 0; render(); } }); return; }
   if (act === 'cxans') { const E = ui.exam; if (!E || E.loading) return; E.ans[E.i] = parseInt(t.dataset.v, 10); E.i++; render(); window.scrollTo(0, 0); return; }
   if (act === 'exsay') { exSay(t.dataset.v || ''); return; }
@@ -2305,6 +2368,7 @@ function goTab(k) { S.tab = k; save(); render(); window.scrollTo(0, 0); }
 function dayGo(k) {
   if (k === 'new') { ui.extra = true; render(); return genDaily(); }
   if (k === 'rev') return rvStart();
+  if (k === 'read') { if (!window.READ) { goTab('read'); return; } const L2 = readNear().filter(r => !readState().done[r.id]); const pick = L2[0] || readNear()[0]; if (pick) { ui.rd = pick.id; } return goTab('read'); }
   if (k === 'lis') { const c = lisNext(); if (c && lisOpen(c.id)) return; return goTab('lis'); }
   if (k === 'bank') return pOpen((S.plan && S.plan.cur) || 0);
   if (k === 'gram') { const w = wkGet(), wg = (w.gr && !gDone(w.gr)) ? gFind(w.gr) : null; const g = wg || gIdx().find(x => !gDone(x.id)) || gIdx()[0]; if (g) ui.gid = g.id; return goTab('gram'); }
@@ -2376,3 +2440,87 @@ document.addEventListener('click', e => {
   if (a === 'gmore') { gMore(id); return; }
   if (a === 'gnext') { const g = gIdx().find(x => !gDone(x.id)) || gIdx()[0]; if (g) { ui.gid = g.id; goTab('gram'); } return; }
 });
+
+// ---------- نصوص القراية (مدمجة) ----------
+window.READ = [
+{ id: 'r_water', lv: 'A2', t: 'The day the water stopped', min: 3,
+  text: "Last Tuesday the water stopped at nine in the morning. I was in the bathroom with soap on my face, so I was the first to know.\n\nAt first I thought it was only our building. My neighbour said his taps were dry too. We stood in the street and looked at each other like people waiting for a bus that never comes.\n\nThe shop on the corner sold all its big bottles in twenty minutes. I bought two small ones and felt stupid carrying them home.\n\nAround four in the afternoon a man from the water company came. He said a pipe under the main road was broken and they were fixing it. He said it would be back by night. It came back at eleven, when everyone was asleep.\n\nThe next morning my neighbour knocked on my door with a big bottle of water. He said, keep it for the next time. I laughed, but I put it in the kitchen and I still have it.",
+  ar: 'يوم ما المية قطعت: الراجل بيحكي من الصبح لحد ما رجعت بالليل، والجار جابله أزازة مية احتياطي.',
+  gl: [['taps', 'الحنفيات'], ['pipe', 'ماسورة'], ['dry', 'ناشف (مفيش مية)'], ['felt stupid', 'حسيت إني غبي'], ['for the next time', 'للمرة الجاية']],
+  q: [
+    { q: 'Why did he know about the water first?', o: ['He was in the bathroom', 'His neighbour told him', 'He worked for the water company', 'He was in the street'], a: 0 },
+    { q: 'How long was the water off?', o: ['About two hours', 'From nine in the morning to eleven at night', 'All week', 'From morning to four in the afternoon'], a: 1 },
+    { q: 'What was the reason?', o: ['The city had no water', 'A broken pipe under the main road', 'The building was too old', 'The shop used all the water'], a: 1 },
+    { q: 'What did the neighbour give him?', o: ['Soap', 'A bottle of water', 'A bus ticket', 'Nothing'], a: 1 }
+  ] },
+{ id: 'r_wedding', lv: 'B1', t: 'My cousin\'s wedding', min: 4,
+  text: "My cousin got married in October, and because I am the only one in the family with a car, I became the person who drives everybody everywhere.\n\nThe wedding was in a hall on the other side of the city. My mother asked me to leave at six. I left at six, but I had to go back twice: once for her shoes, and once for the gift that was still on the kitchen table.\n\nWe arrived late, which in my family is normal. Nobody said anything. The music was so loud that I could feel it in my chest. My aunt cried for ten minutes and then danced for two hours.\n\nWhat I remember most is not the wedding. It is the drive home at two in the morning, with four sleeping relatives in the car and the radio playing something old and quiet. My uncle woke up near our street and said, you drive like your father. He said it in a good way. I think.",
+  ar: 'فرح ابن عمه: هو اللي سايق الكل، اتأخروا، واللي فاكره أكتر هو رجوع البيت بالفجر مش الفرح نفسه.',
+  gl: [['hall', 'قاعة'], ['gift', 'هدية'], ['in my family is normal', 'عادي عندنا في العيلة'], ['like your father', 'زي أبوك'], ['in a good way', 'بمعنى كويس']],
+  q: [
+    { q: 'Why was he the driver?', o: ['He likes driving', 'He was the only one with a car', 'He lives near the hall', 'The family asked a friend'], a: 1 },
+    { q: 'Why were they late?', o: ['The car broke down', 'He left late on purpose', 'He went back home twice', 'The hall was far and the road was closed'], a: 2 },
+    { q: 'What does he remember most?', o: ['The music', 'His aunt dancing', 'The drive home at night', 'The gift'], a: 2 },
+    { q: 'What did his uncle mean by "you drive like your father"?', o: ['He drives badly', 'He drives well, like his father', 'His father taught him', 'He drives too fast'], a: 1 }
+  ] },
+{ id: 'r_flat', lv: 'B1', t: 'The ceiling that leaked', min: 4,
+  text: "For two weeks there was a brown mark on my ceiling that got bigger every day. I told the landlord. He said it was nothing, and that the building was old and I should not worry.\n\nI worried. I put a bucket under it and emptied the bucket every morning before work. Then one night the mark turned into a drop, and the drop turned into a small river that ran down the wall and stopped exactly on my bed.\n\nI called the landlord again, this time at midnight. He came the next morning with a plumber who did not say a word for an hour. They opened the ceiling, found a pipe that had been leaking slowly for years, and fixed it in the afternoon.\n\nWhen they finished, the plumber looked at me and said the only sentence I remember from that week: water always finds the cheapest way down. I paid for a new paint job myself. The landlord paid for the pipe. I think that was fair, but I still count the days when I hear a drop at night.",
+  ar: 'بقعة على السقف بقت مية بتنزل على السرير، والساكن اتصل بصاحب الشقة لحد ما صلّحوا الماسورة.',
+  gl: [['ceiling', 'سقف'], ['landlord', 'صاحب الشقة'], ['bucket', 'سطل'], ['plumber', 'سباك'], ['fair', 'عدل']],
+  q: [
+    { q: 'What was the landlord\'s first answer?', o: ['He came immediately', 'He said it was nothing', 'He sent a plumber', 'He refused to answer'], a: 1 },
+    { q: 'What happened one night?', o: ['The ceiling fell down', 'Water reached his bed', 'The landlord came', 'He moved out'], a: 1 },
+    { q: 'What was the real problem?', o: ['A broken window', 'A pipe leaking slowly for years', 'The neighbours above', 'Old paint'], a: 1 },
+    { q: 'Who paid for what?', o: ['The landlord paid for everything', 'He paid for the paint and the landlord for the pipe', 'Nobody paid', 'The plumber paid'], a: 1 }
+  ] },
+{ id: 'r_neighbour', lv: 'B2', t: 'The neighbour who never sleeps', min: 5,
+  text: "The man who lives above me moves furniture at two in the morning. Not every night, and never for long, but often enough that I have started to think of him as part of the building\'s weather.\n\nFor months I imagined the conversation I would have with him. In my head it was calm and slightly funny: I would explain, he would apologise, we would laugh about it and become the kind of neighbours who say good morning.\n\nWhat actually happened is that I met him in the lift one morning while I was carrying three bags of shopping. He held the door, asked if I needed help, and then said, in a voice that was almost shy, that he was sorry about the noise. He works nights, he explained. He comes home at one, cooks, and moves the sofa so his mother can sit near the window when she wakes up. She cannot walk well, and the window is the only thing she likes about the flat.\n\nI had spent months preparing a speech. I said, it\'s fine, honestly. And it is fine. Now when I hear the sound at two in the morning, I think about an old woman watching the street, and I go back to sleep.",
+  ar: 'جار فوقه بيحرك عفش بالليل: الراوي كان مجهز كلام كتير، ولما عرف السبب (أمه العيانة عايزة تقعد جنب الشباك) الموضوع بقى عادي.',
+  gl: [['moves furniture', 'بيحرك عفش'], ['part of the weather', 'زي حاجة طبيعية بتحصل كل شوية'], ['in the lift', 'في الأسانسير'], ['shy', 'خجول'], ['preparing a speech', 'مجهز كلام']],
+  q: [
+    { q: 'What does the neighbour do at night?', o: ['He plays music', 'He moves furniture', 'He cooks loudly', 'He argues with his mother'], a: 1 },
+    { q: 'What had the writer planned?', o: ['To move out', 'To complain to the building manager', 'A calm conversation with the neighbour', 'To call the police'], a: 2 },
+    { q: 'Why does the neighbour move the sofa?', o: ['He likes the arrangement', 'So his mother can sit near the window', 'To clean the floor', 'Because the room is small'], a: 1 },
+    { q: 'How does the writer feel at the end?', o: ['Still angry', 'He understands and sleeps again', 'He complains to the landlord', 'He moves to another flat'], a: 1 }
+  ] },
+{ id: 'r_delivery', lv: 'B2', t: 'The month I stopped ordering food', min: 5,
+  text: "I did not decide to stop. I just looked at my phone one evening, counted the delivery orders from the last thirty days, and felt something close to embarrassment.\n\nThe first week was easy, mostly because I was angry with myself. I cooked rice, eggs, and a tomato salad for six days and told everyone who would listen that I had discovered cooking. The second week was harder. Cooking after a long day is not difficult in the way that work is difficult; it is difficult in a quieter way. You have to decide, cut, wait, and clean, and nobody thanks you.\n\nWhat surprised me was not the money, although I saved more than I expected. It was the evenings. When food arrived in twenty minutes, the evening was something I had to fill. When I cooked, the evening was already full.\n\nI still order food. Twice a month, on Fridays, and I enjoy it more than I ever did when it was four times a week. The strange thing about stopping something for a while is that you find out whether you actually wanted it, or whether you just wanted the evening to be somebody else\'s problem.",
+  ar: 'شهر بطل يطلب أكل: الفلوس كانت أقل حاجة اتغيرت، أكتر حاجة كانت الإحساس إن الليل بقى مليان.',
+  gl: [['delivery orders', 'طلبات الدليفري'], ['embarrassment', 'إحراج'], ['quieter way', 'بطريقة أهدى'], ['fill the evening', 'يملأ الليل'], ['somebody else\'s problem', 'مشكلة حد تاني']],
+  q: [
+    { q: 'Why did he stop ordering food?', o: ['He lost his job', 'He counted his orders and felt embarrassed', 'His phone broke', 'A friend asked him to'], a: 1 },
+    { q: 'How does he describe cooking after work?', o: ['Impossible', 'Hard in a quiet way: decide, cut, wait, clean', 'Easier than work', 'Fun every day'], a: 1 },
+    { q: 'What surprised him most?', o: ['The money he saved', 'The weight he lost', 'How full his evenings felt', 'The taste of the food'], a: 2 },
+    { q: 'What is he doing now?', o: ['Ordering four times a week', 'Never ordering again', 'Ordering twice a month and enjoying it', 'Cooking for friends'], a: 2 }
+  ] },
+{ id: 'r_train', lv: 'B2', t: 'The train that changed my mind', min: 5,
+  text: "I used to think that people who talk to strangers on trains were, at best, lonely and, at worst, a problem.\n\nLast month I took the early train to see my family. The seat next to me was empty until the last minute, when a woman in her sixties sat down with a bag of oranges and asked me, without any introduction, whether I was going home or running away.\n\nI gave a short answer, the kind that closes a door politely. She did not notice the door. She told me about her son who lives in another country, about the oranges from her garden, and about the year she spent learning to drive at fifty-two because her husband had died and she refused to ask anyone for lifts.\n\nSomewhere in the middle of the journey I stopped waiting for the conversation to end and started listening. When she got off, she gave me two oranges and said, talk to people, it makes the trip shorter.\n\nI ate one orange and looked out of the window. I still do not talk to strangers on trains. But I no longer think they are a problem, and I have started to notice how many doors I close without knowing what is behind them.",
+  ar: 'ست كبيرة قعدت جنبه في القطر وحكيتله حياتها، وغيّرت فكرته عن الكلام مع الغرب.',
+  gl: [['at best', 'في أحسن الأحوال'], ['closes a door politely', 'يقفل الموضوع بأدب'], ['lifts', 'توصيل بالعربية'], ['got off', 'نزل من القطر'], ['behind them', 'وراها']],
+  q: [
+    { q: 'What did he use to think about people who talk to strangers?', o: ['They are kind', 'They are lonely or a problem', 'They are bored', 'They are tourists'], a: 1 },
+    { q: 'What did the woman ask him first?', o: ['His name', 'If he was going home or running away', 'Where he works', 'If he wanted an orange'], a: 1 },
+    { q: 'Why did she learn to drive at fifty-two?', o: ['She loves cars', 'Her husband had died and she did not want to ask for lifts', 'Her son asked her to', 'She moved to another city'], a: 1 },
+    { q: 'What changed for him?', o: ['He now talks to everyone on trains', 'He stopped taking the train', 'He notices the doors he closes', 'He bought a car'], a: 2 }
+  ] },
+{ id: 'r_fiveam', lv: 'C1', t: 'What the city sounds like at five', min: 6,
+  text: "There is a version of this city that exists only between four and six in the morning, and almost nobody who lives here has met it.\n\nAt four, it is the cats. Not the thin, nervous cats of the afternoon, but a heavier, more confident kind that walk in the middle of the road as if they own it, which, at that hour, they do. Then come the street cleaners, who work in pairs and talk the whole time, not because the work needs talking but because the street is too quiet otherwise.\n\nBy five the bakeries have opened, and the smell reaches the third floor, which is how I know it is time to stop pretending to sleep. The first buses arrive empty and leave with two or three people who sit apart from each other, all looking at their phones with the particular calm of people who are awake before the argument of the day begins.\n\nI started waking early by accident, and I have kept doing it on purpose. Not because I am disciplined, and not because I have discovered some secret about productivity. It is simpler than that: for about an hour, the city is not asking anything of me. By seven it will want everything, and it will get it. But at five, I am only a man in a window, and the street below is only a street.",
+  ar: 'المدينة بين ٤ و٦ الصبح: القطط والكنّاسين والعيش، وساعة كاملة مفيش حد بيطلب منه حاجة.',
+  gl: [['as if they own it', 'كأنها صاحبة المكان'], ['street cleaners', 'عمال نظافة'], ['bakeries', 'أفران'], ['disciplined', 'ملتزم'], ['asking anything of me', 'بيطلب مني حاجة']],
+  q: [
+    { q: 'What is the city like at four?', o: ['Empty and silent', 'Full of cats and street cleaners', 'Busy with buses', 'Full of bakeries'], a: 1 },
+    { q: 'Why do the cleaners talk the whole time?', o: ['They are friends', 'The street is too quiet otherwise', 'Their job requires it', 'They are arguing'], a: 1 },
+    { q: 'How did he start waking early?', o: ['By plan', 'By accident', 'A friend told him', 'For work'], a: 1 },
+    { q: 'Why does he keep doing it?', o: ['To be productive', 'Because the city asks nothing of him for an hour', 'To exercise', 'Because he cannot sleep'], a: 1 }
+  ] },
+{ id: 'r_polite', lv: 'C1', t: 'The price of being polite', min: 6,
+  text: "I said yes to a wedding, a dinner, and a favour for a colleague last month, and I could not tell you why I said yes to any of them. None of the three was important to me. All three cost me an evening.\n\nBeing polite is not the same as being kind, although we use the two words as if they were. Politeness is a way of avoiding a small, uncomfortable moment now. Kindness is often the opposite: it is telling someone the truth early, while it is still cheap to hear.\n\nWhat I have noticed is that the polite yes is expensive in a way that is hard to explain to other people. You cannot complain about it, because you agreed. You cannot be angry with anyone, because nobody forced you. The cost is invisible, and invisible costs are the ones that quietly build up until one day you are exhausted and cannot point to a single reason.\n\nI am not recommending rudeness. I am suggesting something less dramatic: a pause. Three seconds before the yes, just enough time to ask yourself whether you are being kind or whether you are only being smooth. In my experience, those three seconds have saved me more evenings than any calendar app.",
+  ar: 'الفرق بين الذوق واللطف: «أيوه» الذوق بتكلفك من غير ما حد يشوف، والاقتراح إنك تستنى ٣ ثواني قبل ما توافق.',
+  gl: [['a favour', 'خدمة/معروف'], ['avoiding', 'بيتجنب'], ['cheap to hear', 'لسه سهل يتقال'], ['build up', 'بيتراكم'], ['smooth', 'لطيف على السطح بس']],
+  q: [
+    { q: 'What did he agree to last month?', o: ['A wedding, a dinner and a favour', 'Two weddings', 'A trip and a dinner', 'Nothing'], a: 0 },
+    { q: 'How does he distinguish politeness from kindness?', o: ['They are the same', 'Politeness avoids a small discomfort now; kindness tells the truth early', 'Kindness is harder to define', 'Politeness is for strangers'], a: 1 },
+    { q: 'Why is the polite yes expensive?', o: ['It costs money', 'The cost is invisible and builds up', 'People notice it', 'It takes years'], a: 1 },
+    { q: 'What does he recommend?', o: ['Saying no to everything', 'Being rude sometimes', 'A three-second pause before yes', 'Using a calendar app'], a: 2 }
+  ] }
+];
