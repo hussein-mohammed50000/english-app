@@ -897,6 +897,7 @@ function cefrStat(L) {
   const cur = cefrIdx(cefrLv()), i = cefrIdx(L), p = cefrPassed();
   if (i < cur || p[L]) return 'done';
   if (i === cur) return 'here';
+  if (i === cur + 1 && p[cefrLv()]) return 'open';
   return 'lock';
 }
 const EXIT_N = 3;
@@ -1014,7 +1015,7 @@ function vCefr() {
   h += window.CEFR.map((L, i) => {
     const c = cefrCounts(L), mine = cefrMyItems(L), here = i === cur;
     const st = cefrStat(L), prev = window.CEFR[i - 1];
-    const badge = st === 'done' ? '<span class="chip" style="border-color:var(--ac);color:var(--ac)">خلصته ✓</span>' : st === 'here' ? '<span class="chip">إنت هنا</span>' : '<span class="chip">مقفول</span>';
+    const badge = st === 'done' ? '<span class="chip" style="border-color:var(--ac);color:var(--ac)">خلصته ✓</span>' : st === 'here' ? '<span class="chip">إنت هنا</span>' : st === 'open' ? '<span class="chip" style="border-color:var(--ac)">متاح — عدّيت اللي قبله</span>' : '<span class="chip">مقفول</span>';
     const actRow = st === 'lock'
       ? '<div class="mut" style="margin-top:8px">مقفول — لازم تعدّي اختبار ' + prev + ' الأول.</div>'
       : '<button class="btn ' + (here ? '' : 'sec ') + 'small" data-act="cexam" data-v="' + L + '" style="margin-top:8px">اختبار انتقال ' + L + (cefrPassed()[L] ? ' (عدّيته)' : '') + '</button>'
