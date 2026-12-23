@@ -718,6 +718,7 @@ function vDay3() {
   return '<div class="card"><h2>خطة النهاردة</h2>'
     + '<div class="mut">' + (all ? 'خلصت النهاردة ✓' : '٣ خطوات · حوالي ' + mins + ' دقيقة') + ' · ' + doneN + ' من ' + L2.length + ' خلصوا</div>'
     + '<div class="prog"><div style="width:' + Math.round(doneN * 100 / L2.length) + '%"></div></div>'
+    + '<div class="mut">مستواك: <b>' + cefrLv() + '</b> · الجديد بيتجاب من مستواك · <button class="btn sec small" data-act="dtab" data-id="cefr">المنهج</button></div>'
     + (all ? '<div class="note ok">خلصت النهاردة ✓ اللي جاي اختياري. لو عندك وقت زيادة افتحه تحت.</div>'
           : '<button class="btn" data-act="d3go" data-id="' + d3next() + '">ابدأ الخطوة اللي بعدها ←</button>')
     + (d3t.over ? '<div class="mut">خلص وقت الخطوة. اللي عملته محسوب، والباقي بكرة.</div>' : '')
@@ -827,6 +828,69 @@ function vLisCard() {
   const avg = recs.length ? Math.round(recs.reduce((a, r) => a + r.sc * 100 / r.tot, 0) / recs.length) : 0;
   const pc = all.length ? Math.round(dn * 100 / all.length) : 0;
   return '<div class="card"><h2>الاستماع</h2><div class="stats"><div><b>' + dn + '/' + all.length + '</b><small>مقاطع خلصتها</small></div><div><b>' + bl + '</b><small>سمعتها من غير نص</small></div><div><b>' + (recs.length ? avg + '%' : '—') + '</b><small>متوسط الفهم</small></div></div><div class="prog"><div style="width:' + pc + '%"></div></div><button class="btn sec" data-act="dtab" data-id="lis">افتح مكتبة الاستماع</button></div>';
+}
+// ---------- المنهج: مستويات + اختبار تحديد المستوى ----------
+const cefrLv = () => (window.CEFR && window.CEFR.indexOf(S.cefr && S.cefr.lv) >= 0 ? S.cefr.lv : 'A1');
+const cefrSet = lv => { S.cefr = Object.assign({}, S.cefr || {}, { lv: lv, at: today() }); save(); };
+function cefrMyItems(lv) {
+  const w = S.words.filter(x => cefrWord(x.w) === lv).length;
+  const sn = S.sents.filter(x => cefrSent([x.t, x.ar, 0]) === lv).length;
+  return w + sn;
+}
+function cefrBankLoaded() {
+  const out = {}; (window.CEFR || []).forEach(l => out[l] = 0);
+  Object.keys(window.BANKD || {}).forEach(t => (window.BANKD[t] || []).forEach(r => { const l = cefrSent(r); if (out[l] != null) out[l]++; }));
+  return out;
+}
+function cefrCounts(lv) {
+  const g = window.GRAM || [], l = window.LIS || [];
+  return { g: g.filter((x, i) => cefrGram(x, i, g.length) === lv).length, l: l.filter(x => cefrLis(x) === lv).length };
+}
+function placeScore() {
+  const per = {}; window.CEFR.forEach(l => per[l] = { ok: 0, n: 0 });
+  window.CEFR_PLACE.forEach((q, i) => { per[q.lv].n++; if (ui.place.ans[i] === q.a) per[q.lv].ok++; });
+  let lv = 'A1';
+  window.CEFR.forEach(L => { if (per[L].ok >= 3) lv = L; else if (L !== 'A1') return; });
+  let done = 'A1';
+  for (const L of window.CEFR) { if (per[L].ok >= 3) done = L; else break; }
+  return { per: per, lv: done };
+}
+function vPlace() {
+  const P = ui.place, q = window.CEFR_PLACE[P.i], n = window.CEFR_PLACE.length;
+  if (!q) {
+    const r = placeScore();
+    if (!P.saved) { cefrSet(r.lv); P.saved = 1; }
+    const rows = window.CEFR.map(L => '<div class="mut">' + L + ' — ' + esc(window.CEFR_AR[L]) + ': ' + r.per[L].ok + ' من ' + r.per[L].n + '</div>').join('');
+    return '<div class="card"><h2>نتيجة اختبار المستوى</h2><div class="note ok">مستواك: <b>' + r.lv + ' — ' + esc(window.CEFR_AR[r.lv]) + '</b></div>'
+      + '<div class="mut">' + esc(window.CEFR_H[r.lv] || '') + '</div>' + rows
+      + '<button class="btn" data-act="cplace">خلّي خطتي على المستوى ده</button><button class="btn sec small" data-act="cplaceagain">اعمل الاختبار تاني</button></div>';
+  }
+  const opts = q.o.map((o, k) => '<button class="btn sec small" data-act="cans" data-v="' + k + '" style="margin-top:6px">' + esc(o) + '</button>').join('');
+  return '<div class="card"><h2>اختبار تحديد المستوى</h2><div class="prog"><div style="width:' + Math.round(P.i * 100 / n) + '%"></div></div><div class="mut">سؤال ' + (P.i + 1) + ' من ' + n + ' · ' + esc(q.lv) + ' · ' + esc(q.sk) + '</div>'
+    + '<div class="ex" dir="ltr" style="margin-top:10px">' + esc(q.q) + '</div>' + opts
+    + '<button class="btn sec small" data-act="cquit" style="margin-top:10px">وقف الاختبار</button></div>';
+}
+function vCefr() {
+  if (!window.CEFR) return '<div class="card"><div class="mut">بحمّل المنهج...</div></div>';
+  if (ui.place) return vPlace();
+  const lv = cefrLv(), cur = cefrIdx(lv), bl = cefrBankLoaded();
+  const has = S.cefr && S.cefr.lv;
+  let h = '<div class="card"><h2>المنهج</h2><div class="mut">ست مستويات من A1 لـC2. كل مستوى فيه وقته وهدفه، والتطبيق بياخد من مستواك بس.</div>'
+    + '<div class="stats"><div><b>' + lv + '</b><small>مستواك</small></div><div><b>' + esc(window.CEFR_AR[lv]) + '</b><small>الاسم</small></div><div><b>' + cefrMyItems(lv) + '</b><small>عنصر عندك في المستوى</small></div></div>'
+    + (has ? '' : '<div class="note">لسه ما عملتش اختبار المستوى. خمس دقايق ويقولك تبدأ منين.</div>')
+    + '<button class="btn" data-act="cplace">' + (has ? 'عيد اختبار المستوى' : 'اعمل اختبار المستوى (٥ دقايق)') + '</button></div>';
+  h += window.CEFR.map((L, i) => {
+    const c = cefrCounts(L), mine = cefrMyItems(L), here = i === cur;
+    return '<div class="card" style="' + (here ? 'border-color:var(--ac)' : '') + '"><h2>' + L + ' — ' + esc(window.CEFR_AR[L]) + (here ? ' · إنت هنا' : '') + '</h2>'
+      + '<div class="mut">' + esc(window.CEFR_H[L] || '') + '</div>'
+      + '<div class="mut">المتاح في التطبيق: ' + c.g + ' قاعدة · ' + c.l + ' مقطع استماع' + (bl[L] ? ' · ' + bl[L] + ' جملة من المكتبة' : '') + '</div>'
+      + '<div class="mut">عندك: ' + mine + ' عنصر</div>'
+      + (here ? '' : '<button class="btn sec small" data-act="cset" data-v="' + L + '" style="margin-top:8px">خلّي مستواي ' + L + '</button>')
+      + '</div>';
+  }).join('');
+  h += '<div class="card"><h2>المستوى بيتحدد إزاي</h2><div class="mut">مفيش وسم يدوي. كل عنصر بياخد مستواه بقاعدة واحدة: صعوبته المحفوظة في التطبيق (٠/١/٢) + طول الجملة، متوسط طول الكلمات، ووجود تراكيب زي الربط والمبني للمجهول والمضارع التام والشرط. القاعدة دي شغالة على ٦ آلاف جملة وكل الكلمات والقواعد والحوارات والمقاطع.</div>'
+    + '<div class="mut">المستوى الحقيقي بيتأكد بحاجتين: اختبار تحديد المستوى، وأدائك في المراجعة.</div></div>';
+  return h;
 }
 function vProg() {
   const W = S.words.filter(w => !isPhr(w)).length, P = S.words.filter(isPhr).length, SN = S.sents.length;
@@ -1053,7 +1117,7 @@ function vLisOne(id) {
 }
 
 // ---------- views ----------
-const TABS = [['day', 'النهاردة'], ['rev', 'مراجعة'], ['wr', 'كتابة'], ['lis', 'استماع'], ['bank', 'جمل'], ['gram', 'قواعد'], ['conv', 'حوارات'], ['clips', 'مقاطع'], ['lib', 'مكتبة'], ['prog', 'تقدمي'], ['me', 'إعدادات']];
+const TABS = [['day', 'النهاردة'], ['cefr', 'المنهج'], ['rev', 'مراجعة'], ['wr', 'كتابة'], ['lis', 'استماع'], ['bank', 'جمل'], ['gram', 'قواعد'], ['conv', 'حوارات'], ['clips', 'مقاطع'], ['lib', 'مكتبة'], ['prog', 'تقدمي'], ['me', 'إعدادات']];
 function nav() { $('#tabs').innerHTML = TABS.map(([k, n]) => `<button data-tab="${k}" class="${S.tab === k ? 'on' : ''}">${n}</button>`).join(''); }
 function wordCard(w, full) {
   return `<div class="wcard"><div class="wh"><div>${L(w.w)} <span class="kd">${KIND_AR[kindOf(w)]}</span>${kindOf(w) === 'word' ? ` <span class="mut">${esc(w.pos || '')}</span>` : ''}</div><div class="ar">${esc(w.ar || (w.enriched === false ? 'لسه من غير شرح' : ''))}</div></div>
@@ -1671,7 +1735,7 @@ function render() {
   nav(); $('#hdrDate').textContent = today();
   if (!exFixDone && (S.tab === 'rev' || S.tab === 'lib')) { if (window.THEMES) exFix(); else themeLoad().then(() => { exFix(); render(); }); }
   if (S.tab === 'bank' && !ui.bload) { const need = bCurIds().filter(i => !window.BANKD[i] && !bTried.has(i)); if (need.length) setTimeout(bShow, 0); }
-  $('#app').innerHTML = d3strip() + ({ day: vDayAll, plan: vPlan, today: vToday, lib: vLib, bank: vBank, conv: vConv, clips: vClips, rev: vRev, lis: vLis, gram: vGram, prog: vProg, story: vStory, wr: vWrAll, me: vMe }[S.tab]() || vDayAll());
+  $('#app').innerHTML = d3strip() + ({ day: vDayAll, cefr: vCefr, plan: vPlan, today: vToday, lib: vLib, bank: vBank, conv: vConv, clips: vClips, rev: vRev, lis: vLis, gram: vGram, prog: vProg, story: vStory, wr: vWrAll, me: vMe }[S.tab]() || vDayAll());
   if (S.tab === 'clips' && ui.cl) { const c = clFind(ui.cl); if (c && c.vid) ytMount(c.vid); }
 }
 
@@ -1753,11 +1817,18 @@ async function pickSents(topics, dayN, usedS, n) {
     const t = idx[(((dayN * 3 + i * 7) % idx.length) + idx.length) % idx.length];
     if (!window.BANKD[t.id]) await bLoad([t.id]);
     const arr = window.BANKD[t.id] || [];
-    for (let k = 0; k < arr.length; k++) {
-      const row = arr[(((dayN * 11 + i * 13 + k) % arr.length) + arr.length) % arr.length];
-      const key = String(row[0]).toLowerCase();
-      if (!usedS.has(key)) { usedS.add(key); out.push([t.id, arr.indexOf(row)]); break; }
+    const myLv = cefrIdx(cefrLv());
+    let pick = -1;
+    for (let pass = 0; pass < 2 && pick < 0; pass++) {
+      for (let k = 0; k < arr.length; k++) {
+        const row = arr[(((dayN * 11 + i * 13 + k) % arr.length) + arr.length) % arr.length];
+        const key = String(row[0]).toLowerCase();
+        if (usedS.has(key)) continue;
+        if (pass === 0 && Math.abs(cefrIdx(cefrSent(row)) - myLv) > 1) continue;
+        pick = arr.indexOf(row); usedS.add(key); break;
+      }
     }
+    if (pick >= 0) out.push([t.id, pick]);
   }
   return out;
 }
@@ -2075,6 +2146,11 @@ document.addEventListener('click', e => {
     render(); window.scrollTo(0, 0); return;
   }
   if (a === 'rvgo') { ui.rvq = null; render(); return; }
+  if (a === 'cplace') { ui.place = { i: 0, ans: {} }; render(); return; }
+  if (a === 'cplaceagain') { ui.place = { i: 0, ans: {} }; render(); return; }
+  if (a === 'cquit') { ui.place = null; render(); return; }
+  if (a === 'cans') { const P = ui.place; if (!P) return; P.ans[P.i] = +t.dataset.v; P.i++; render(); window.scrollTo(0, 0); return; }
+  if (a === 'cset') { cefrSet(t.dataset.v); render(); return; }
   if (a === 'upd') { appUpdate(); return; }
   if (a === 'dextra') { ui.extra = !ui.extra; render(); return; }
   if (a === 'd3go') { d3start(id); return; }
