@@ -876,6 +876,7 @@ function vCefr() {
   if (!window.LIS && !lisTried) lisLoad().then(ok => { if (ok) render(); });
   if (ui.place) return vPlace();
   const lv = cefrLv(), cur = cefrIdx(lv), bl = cefrBankLoaded();
+  const blTot = Object.keys(bl).reduce((a, k) => a + bl[k], 0);
   const has = S.cefr && S.cefr.lv;
   let h = '<div class="card"><h2>المنهج</h2><div class="mut">ست مستويات من A1 لـC2. كل مستوى فيه وقته وهدفه، والتطبيق بياخد من مستواك بس.</div>'
     + '<div class="stats"><div><b>' + lv + '</b><small>مستواك</small></div><div><b>' + esc(window.CEFR_AR[lv]) + '</b><small>الاسم</small></div><div><b>' + cefrMyItems(lv) + '</b><small>عنصر عندك في المستوى</small></div></div>'
@@ -885,7 +886,7 @@ function vCefr() {
     const c = cefrCounts(L), mine = cefrMyItems(L), here = i === cur;
     return '<div class="card" style="' + (here ? 'border-color:var(--ac)' : '') + '"><h2>' + L + ' — ' + esc(window.CEFR_AR[L]) + (here ? ' · إنت هنا' : '') + '</h2>'
       + '<div class="mut">' + esc(window.CEFR_H[L] || '') + '</div>'
-      + '<div class="mut">المتاح في التطبيق: ' + c.g + ' قاعدة · ' + c.l + ' مقطع استماع' + (bl[L] ? ' · ' + bl[L] + ' جملة (من المحمّل)' : '') + '</div>'
+      + '<div class="mut">المتاح في التطبيق: ' + c.g + ' قاعدة · ' + c.l + ' مقطع استماع' + (blTot ? (bl[L] ? ' · ' + bl[L] + ' جملة (من المحمّل)' : '') : ' · جمل المكتبة: …') + '</div>'
       + '<div class="mut">عندك: ' + mine + ' عنصر</div>'
       + (here ? '' : '<button class="btn sec small" data-act="cset" data-v="' + L + '" style="margin-top:8px">خلّي مستواي ' + L + '</button>')
       + '</div>';
