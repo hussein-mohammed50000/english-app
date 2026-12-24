@@ -941,12 +941,12 @@ function vReadOne() {
   const r = readFind(ui.rd);
   if (!r) { ui.rd = null; return vRead(); }
   const st = readState(), ans = st.ans[r.id] || {};
+  const allQ = (r.q || []).concat((r.qi || []).map(q => Object.assign({ inf: 1 }, q)));
   const words = String(r.text).split(/\s+/).length;
   const paras = String(r.text).split(/\n+/).map(t => '<p class="rdp">' + esc(t) + '</p>').join('');
   const gl = (r.gl || []).map(g => '<div class="rdg"><b dir="ltr">' + esc(g[0]) + '</b><span>' + esc(g[1]) + '</span></div>').join('');
   const answered = allQ.filter((q, i) => ans[i] != null).length;
   const okN = allQ.filter((q, i) => ans[i] === q.a).length;
-  const allQ = (r.q || []).concat((r.qi || []).map(q => Object.assign({ inf: 1 }, q)));
   const qs = allQ.map((q, i) => {
     const picked = ans[i];
     const opts = q.o.map((o, k) => {
