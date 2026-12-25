@@ -192,7 +192,8 @@ function pDiagCard() {
     <form id="pWForm"><textarea name="tx" rows="8" class="ta" placeholder="اكتب هنا بالإنجليزي...">${esc(d.tx || '')}</textarea>
     <div class="chips"><button class="btn" type="submit">احسب وسجّل</button></div></form>
     <div class="mut">مش مطلوب تصحيح دلوقتي — المهم الطول والتنظيم.</div>
-    ${d.words ? '<div class="note">اتسجل: ' + d.words + ' كلمة</div><div class="chips"><button class="btn" data-pact="pdnext">التالي: التسجيل</button></div>' : ''}</div>`;
+    ${d.words !== undefined ? '<div class="note">اتسجل: ' + d.words + ' كلمة' + (d.words < 50 ? ' — قليل، بس ممكن تكمل' : '') + '</div>' : ''}
+    <div class="chips"><button class="btn" data-pact="pdnext">التالي: التسجيل</button></div></div>`;
   if (st === 'speak') return `<div class="card"><div class="row"><b>٣) التسجيل</b><span class="chip">٦٠ ثانية</span></div>
     <div class="mut">${esc(PD_SP.p)}</div>
     <div class="chips"><button class="btn sec" data-act="tab" data-id="me">افتح إعدادات الصوت</button>
