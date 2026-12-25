@@ -88,10 +88,10 @@ if (!document.getElementById('pCss')) { const d = document.createElement('div');
 
 // ---- diagnostic (week one) ----
 const PD_RD = {
-  t: 'المحل اللي بيقفل بدري',
-  x: ['سمير بيفتح دكان صغير في شارع جانبي من سنين. قبل سنتين، فتح محل تاني في شارع رئيسي، وفرح إنه كبر. أول شهرين المبيعات كانت أحسن من اللي اتوقعه، وبعدين بدأت تنزل بالراحة.',
-    'اللي حصل مش إن الناس بطلت تشتري. اللي حصل إن أسعار الشارع الرئيسي طلعت، فبقى يدفع إيجار الضعف، وساعات يقفل بدري عشان يرجع بدري قبل الزحمة. المشكلة إن القرار اللي شكله توفير (يقفل بدري) كان هو نفسه اللي بيخسّره زباين المسا.',
-    'سمير ما كانش غبي؛ هو بس كان بيبص للرقم اللي قدامه كل يوم، مش للشكل العام. لما قعد يكتب كل حاجة على ورق — الإيجار، المواصلات، ومبيعات كل ساعة — طلع إن الساعة الأخيرة هي أحسن ساعة في اليوم. رجّع يقفل متأخر، وبعد شهرين رجع لنفس مكسبه القديم، بس في محل أكبر.'],
+  t: 'The shop that closed too early',
+  x: ['Sami has run a small shop in a side street for years. Two years ago he opened a second one on the main road and felt he was finally growing. For the first two months the takings were better than he had expected, and then they began to slide, slowly.',
+    'What happened was not that people stopped buying. The rents on the main road had gone up, so he was paying double, and he started closing early so he could get home before the traffic. The decision that looked like saving money was the very thing that was losing him his evening customers.',
+    'Sami was not foolish; he was simply looking at the number in front of him each day instead of the whole picture. Once he wrote everything down on paper — the rent, the transport, the takings hour by hour — it turned out that the last hour of the day was his best hour. He went back to closing late, and within two months he was earning what he used to, in a bigger shop.'],
   q: [
     { q: 'إيه اللي خلّى مبيعات المحل الجديد تنزل؟', a: ['الناس بطلت تشتري', 'الإيجار العالي وقرار القفل بدري', 'الشارع الرئيسي فاضي'], c: 1 },
     { q: 'قرار «يقفل بدري» كان شكله إيه؟', a: ['غلط واضح', 'توفير', 'مش مهم'], c: 1 },
@@ -184,6 +184,7 @@ function pDiagCard() {
     return `<div class="card"><div class="row"><b>١) القراية</b><span class="chip">${n} من ${PD_RD.q.length}</span></div>
       <div class="big">${esc(PD_RD.t)}</div>
       <div class="rdtext">${PD_RD.x.map(p => '<p class="en">' + esc(p) + '</p>').join('')}</div>
+      <div class="mut">النص إنجليزي عادي B2 — اقراه مرة واحدة من غير قاموس، وبعدين جاوب.</div>
       ${qs}<div class="chips"><button class="btn" data-pact="pdnext">التالي: الكتابة</button></div></div>`;
   }
   if (st === 'write') return `<div class="card"><div class="row"><b>٢) الكتابة</b><span class="chip">~٢٥ دقيقة</span></div>
