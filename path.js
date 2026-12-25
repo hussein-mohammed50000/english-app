@@ -126,7 +126,7 @@ function pEstimate() {
   const months = Math.round(left / (0.5 * 6 * 4.3));
   return months > 0 ? 'فاضل ~' + months + ' شهر على ٣٠ دقيقة × ٦ أيام' : 'خلصت ساعات B2';
 }
-function pBar(pct) { return `<div class="pbar"><i style="width:${pct}%"></i></div>`; }
+function pBar(pct) { return `<div class="pbar"><div style="width:${pct}%"></div></div>`; }
 
 function vPath() {
   const P = pState(), h = pHours(), pct = pPct(h), cur = pCurUnit();
@@ -207,7 +207,7 @@ function pDiagResult() {
   if (r <= 2) gaps.push('قراية: محتاج تشتغل على الاستنتاج (مش الكلمات) — الوحدة ١');
   if (w && w < 150) gaps.push('كتابة: تحت ١٥٠ كلمة — محتاج طول وتنظيم قبل B2');
   if (!d.sp) gaps.push('كلام: مسجلتش الـ٦٠ ثانية — سجلها في أول أسبوع');
-  return `<div class="card okc"><div class="row"><b>نتيجة التشخيص</b><span class="chip">${r} من ${PD_RD.q.length} قراية · ${w} كلمة كتابة</span></div>
+  return `<div class="card"><div class="row"><b>نتيجة التشخيص</b><span class="chip">${r} من ${PD_RD.q.length} قراية · ${w} كلمة كتابة</span></div>
     <div class="mut">هتبدأ من الوحدة ${P.start}: ${esc((pUnitById('u' + P.start) || PATH_B2[0]).n)}</div>
     ${gaps.length ? '<div class="note">فجوات: ' + gaps.map(esc).join(' · ') + '</div>' : '<div class="note">مفيش فجوة واضحة من A2/B1.</div>'}
     <div class="chips"><button class="btn sec" data-pact="pdreset">أعد التشخيص</button></div></div>`;
