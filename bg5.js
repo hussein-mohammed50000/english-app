@@ -1,5 +1,6 @@
-/* home background layer (bg v1) */
+/* home background layer + build gate (bg v4) */
 (function () {
+  var BUILD = '2026-12-27-1';
   var IMG = window.HBGI || 'home-bg.png';
   var css = [
     'html.hbg{background:#0F1512!important}',
@@ -15,13 +16,13 @@
     st.id = 'hbgcss'; st.textContent = css;
     (document.head || document.documentElement).appendChild(st);
   }
-  function st() {
+  function stt() {
     try { if (typeof S !== 'undefined' && S) return S; } catch (e) {}
     return window.S || {};
   }
   function want() {
     try {
-      var St = st();
+      var St = stt();
       var P = (St.path && typeof St.path === 'object') ? St.path : {};
       return St.tab === 'path' && !P.homeFull;
     } catch (e) { return false; }
@@ -51,8 +52,26 @@
       return out;
     };
   }
-  document.addEventListener('DOMContentLoaded', function () { inject(); sync(); });
-  window.addEventListener('pageshow', sync);
+  function boot() {
+    try {
+      if (typeof S === 'undefined' || !S) return;
+      var seen = null;
+      try { seen = sessionStorage.getItem('hb_build'); } catch (e) {}
+      if (seen !== BUILD) {
+        S.path = (S.path && typeof S.path === 'object') ? S.path : {};
+        S.path.homeFull = false;
+        S.tab = 'path';
+        try { save(); } catch (e) {}
+        try { sessionStorage.setItem('hb_build', BUILD); } catch (e) {}
+        try { render(); } catch (e) {}
+        try { window.scrollTo(0, 0); } catch (e) {}
+      }
+    } catch (e) {}
+    sync();
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () { setTimeout(boot, 0); });
+  else setTimeout(boot, 0);
+  window.addEventListener('pageshow', function () { setTimeout(boot, 0); });
   setTimeout(sync, 0);
-  setTimeout(sync, 500);
+  setTimeout(sync, 600);
 })();
