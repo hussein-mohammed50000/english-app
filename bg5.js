@@ -1,0 +1,49 @@
+/* home background layer (bg v1) */
+(function () {
+  var IMG = window.HBGI || 'home-bg.png';
+  var css = [
+    'body.hbg::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:#0F1512 url("' + IMG + '") center center/cover no-repeat}',
+    'body.hbg{background:#0F1512!important}',
+    'body.hbg header{background:#0f1512d9!important}',
+    'body.hbg main{background:transparent!important}',
+    '#drawer.dw{background:#0b1225 url("' + IMG + '") center center/cover no-repeat!important}'
+  ].join('\n');
+  function inject() {
+    if (document.getElementById('hbgcss')) return;
+    var st = document.createElement('style');
+    st.id = 'hbgcss'; st.textContent = css;
+    (document.head || document.documentElement).appendChild(st);
+  }
+  function want() {
+    try {
+      var S = window.S || {};
+      var P = (S.path && typeof S.path === 'object') ? S.path : {};
+      return S.tab === 'path' && !P.homeFull;
+    } catch (e) { return false; }
+  }
+  function sync() {
+    try { document.body.classList.toggle('hbg', !!want()); } catch (e) {}
+  }
+  inject();
+  var _r = window.render;
+  if (typeof _r === 'function') {
+    window.render = function () {
+      var out = _r.apply(this, arguments);
+      inject(); sync();
+      return out;
+    };
+  }
+  var _v = window.vPath;
+  if (typeof _v === 'function') {
+    window.vPath = function () {
+      sync();
+      var out = _v.apply(this, arguments);
+      sync();
+      return out;
+    };
+  }
+  document.addEventListener('DOMContentLoaded', function () { inject(); sync(); });
+  window.addEventListener('pageshow', sync);
+  setTimeout(sync, 0);
+  setTimeout(sync, 500);
+})();
