@@ -14,11 +14,15 @@
     st.id = 'hbgcss'; st.textContent = css;
     (document.head || document.documentElement).appendChild(st);
   }
+  function st() {
+    try { if (typeof S !== 'undefined' && S) return S; } catch (e) {}
+    return window.S || {};
+  }
   function want() {
     try {
-      var S = window.S || {};
-      var P = (S.path && typeof S.path === 'object') ? S.path : {};
-      return S.tab === 'path' && !P.homeFull;
+      var St = st();
+      var P = (St.path && typeof St.path === 'object') ? St.path : {};
+      return St.tab === 'path' && !P.homeFull;
     } catch (e) { return false; }
   }
   function sync() {
