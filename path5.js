@@ -227,9 +227,9 @@ header{background:#0f1512f2!important;border-bottom:1px solid #2a3830!important;
 .btn{background:#2f4436!important;color:#eaf1e6!important;border:1px solid #43594a!important;background-image:none!important;box-shadow:none!important;font-weight:600}
 .btn.sec{background:#1d2823!important;color:#dbe6d8!important;border:1px solid #34443a!important}
 .btn.hbig{background:#c8b98a!important;color:#20281f!important;border-color:#d8caa0!important;width:100%;padding:14px;font-size:15px}
-.chip,.pill,.kd{background:#243029!important;color:#d7e3d2!important;border:1px solid #38493c!important}
-.okc{background:#243029!important;color:#b9d6b0!important}
-.noc{background:#33262a!important;color:#e2b7ab!important}
+.chip,.pill,.kd{background:#243029!important;color:#d7e3d2!important;-webkit-text-fill-color:#d7e3d2!important;border:1px solid #38493c!important;text-shadow:none!important}
+.okc{background:#243029!important;color:#b9d6b0!important;-webkit-text-fill-color:#b9d6b0!important}
+.noc{background:#33262a!important;color:#e2b7ab!important;-webkit-text-fill-color:#e2b7ab!important}
 .pbar,.prog{background:#131b17!important;border-color:#2a3830!important}
 .pbar div,.prog div{background:#9dbf9a!important}
 .pst{border-top:1px solid #26332b!important}
