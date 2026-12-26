@@ -34,6 +34,20 @@ body.dwopen #scrim{opacity:1;pointer-events:auto}
 <header id="hdr"><button id="hdrMenu" class="hbtn" aria-label="الأقسام"></button><div class="hb"><div class="brand">إنجليزي</div><div class="sub">خطة وجمل إنجليزي جاهزة</div></div><div id="hdrDate" class="pill"></div></header>
 <main id="app"></main>
 <nav id="tabs"></nav>
+<script>
+(function(){
+  var B='2026-12-27-1';
+  try{
+    fetch('ver.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.json();}).then(function(j){
+      if(!j||!j.v||j.v===B) return;
+      var k='vchk_'+j.v;
+      if(sessionStorage.getItem(k)) return;
+      sessionStorage.setItem(k,'1');
+      location.reload();
+    }).catch(function(){});
+  }catch(e){}
+})();
+</script>
 <script src="conv/index.js?v=39"></script>
 <script src="sents/index.js?v=40"></script>
 <script src="clips/index.js?v=39"></script>
@@ -43,7 +57,7 @@ body.dwopen #scrim{opacity:1;pointer-events:auto}
 <script src="app.js?v=96"></script>
 <script src="nav2.js?v=1"></script>
 <script src="bgimg.js?v=1"></script>
-<script src="bg5.js?v=3"></script>
+<script src="bg5.js?v=4"></script>
 <div id="scrim"></div><aside id="drawer" class="dw"></aside>
 </body>
 </html>
