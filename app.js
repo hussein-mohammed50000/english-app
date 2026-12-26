@@ -1332,7 +1332,15 @@ function vLisOne(id) {
 
 // ---------- views ----------
 const TABS = [['path', 'المسار'], ['day', 'النهاردة'], ['cefr', 'المنهج'], ['rev', 'مراجعة'], ['wr', 'كتابة'], ['read', 'قراية'], ['lis', 'استماع'], ['bank', 'جمل'], ['gram', 'قواعد'], ['conv', 'حوارات'], ['clips', 'مقاطع'], ['lib', 'مكتبة'], ['prog', 'تقدمي'], ['me', 'إعدادات']];
-function nav() { $('#tabs').innerHTML = TABS.map(([k, n]) => `<button data-tab="${k}" class="${S.tab === k ? 'on' : ''}">${n}</button>`).join(''); }
+function nav() {
+  const cur = (TABS.filter(t => t[0] === S.tab)[0] || TABS[0])[1];
+  const mb = document.getElementById('hdrMenu');
+  if (mb) mb.innerHTML = '<span class="mico">\u2630</span> <span class="hcur">' + cur + '</span>';
+  const dr = document.getElementById('drawer');
+  if (dr) dr.innerHTML = '<div class="dwh">الأقسام (' + TABS.length + ')</div>' + TABS.map(([k, n]) => `<button class="dwi${S.tab === k ? ' on' : ''}" data-tab="${k}">${n}</button>`).join('');
+  const tb = document.getElementById('tabs'); if (tb) tb.innerHTML = '';
+  document.body.classList.toggle('dwopen', !!ui.drawer);
+}
 function wordCard(w, full) {
   return `<div class="wcard"><div class="wh"><div>${L(w.w)} <span class="kd">${KIND_AR[kindOf(w)]}</span>${kindOf(w) === 'word' ? ` <span class="mut">${esc(w.pos || '')}</span>` : ''}</div><div class="ar">${esc(w.ar || (w.enriched === false ? 'لسه من غير شرح' : ''))}</div></div>
   ${full ? `<div class="wb">${(w.wsit || wSit(w.w)) ? `<div class="wsit">بتتقال فين: ${esc(w.wsit || wSit(w.w))}</div>` : ''}${(w.ex || []).filter(e => !EXWORK_RE.test(String(e)) && !(w.tx && Object.values(w.tx).indexOf(e) > -1)).map(e => `<div class="ex">${L(e)}</div>${exAr(w, e) ? `<div class="ar exar">${esc(exAr(w, e))}</div>${recBlock('', e)}` : ''}`).join('')}${w.ask ? `<div class="mut">إزاي تقولها:</div><div class="ex">${L(w.ask)}</div>` : ''}${w.work ? `<div class="note">💡 ${esc(w.work)}${w.reg ? ' (' + esc({ formal: 'رسمي', neutral: 'عادي', casual: 'غير رسمي', slang: 'عامية' }[w.reg] || w.reg) + ')' : ''}</div>` : ''}${(w.colloc || []).length ? `<div class="mut">بتيجي مع:</div><div class="chipsx">${w.colloc.map(c => `<span>${L(c)}</span>`).join('')}</div>` : ''}${w.tx ? `<div class="mut">إزاي بتتقال في كل حالة:</div><div class="txs">${[['الماضي', w.tx.pa], ['المضارع', w.tx.pr], ['المستقبل', w.tx.fu], ['سؤال', w.tx.qu], ['نفي', w.tx.ne], ['تعجب', w.tx.ex]].filter(x => x[1]).map(x => { const sv = (w.sx && w.sx[x[1]]) || exSit(x[1]); return `<div class="tx"><div class="txh"><span class="tt">${x[0]}</span>${sv ? `<span class="sit">${esc(sv)}</span>` : ''}</div><div class="ex">${L(x[1])}</div>${exAr(w, x[1]) ? `<div class="ar exar">${esc(exAr(w, x[1]))}</div>` : ''}${recBlock('', x[1])}</div>`; }).join('')}</div>` : ''}${((w.good || []).length || (w.bad || []).length) ? `<div class="mut">بتنفع مع مين:</div><div class="chipsx">${(w.good || []).map(c => `<span class="okc">✓ ${esc(c)}</span>`).join('')}${(w.bad || []).map(c => `<span class="noc">✕ ${esc(c)}</span>`).join('')}</div>` : ''}${recBlock('', w.w)}<button class="btn del small" data-act="delw" data-id="${w.id}">امسح</button></div>` : ''}</div>`;
@@ -2254,7 +2262,7 @@ async function makeStory() {
 // ---------- events ----------
 document.addEventListener('click', async e => {
   const t = e.target.closest('[data-tab],[data-act],[data-src],#gTest,#gDel,#aTest,#aDel,#impBtn,#bk'); if (!t) return;
-  if (t.dataset.tab) { S.tab = t.dataset.tab; save(); ui.msg = ''; render(); window.scrollTo(0, 0); return; }
+  if (t.dataset.tab) { S.tab = t.dataset.tab; ui.drawer = false; save(); ui.msg = ''; render(); window.scrollTo(0, 0); return; }
   if (t.dataset.src) { ui.src = t.dataset.src; render(); return; }
   if (t.id === 'gDel') { localStorage.removeItem(GK); render(); return; }
   if (t.id === 'aDel') { localStorage.removeItem(AK); localStorage.removeItem(AR); render(); return; }
@@ -2512,3 +2520,10 @@ document.addEventListener('click', e => {
 });
 
 // ---------- نصوص القراية (مدمجة) ----------
+
+
+// ---------- درج الأقسام (بدل الشريط السفلي) ----------
+document.addEventListener('click', e => {
+  if (e.target.closest('#hdrMenu')) { ui.drawer = !ui.drawer; render(); return; }
+  if (e.target.closest('#scrim')) { ui.drawer = false; render(); return; }
+}, true);
