@@ -9,9 +9,26 @@
 <link rel="apple-touch-icon" href="icon-192.png">
 <title>إنجليزي</title>
 <link rel="stylesheet" href="style.css?v=47">
+<style>
+#tabs{display:none!important}
+.hbtn{background:#131c36;border:1px solid #2b3a5e;color:#cfe0ff;border-radius:12px;padding:8px 10px;font:inherit;font-size:13px;display:flex;align-items:center;gap:6px;flex:0 0 auto}
+.hbtn .mico{font-size:16px;line-height:1}
+.hbtn .hcur{font-weight:700;color:#fff;max-width:38vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hb{flex:1 1 auto;min-width:0}
+#hdr{display:flex;align-items:center;gap:10px}
+.dw{position:fixed;top:0;bottom:0;inset-inline-start:0;width:290px;max-width:84vw;background:#0b1225;border-inline-end:1px solid #2b3a5e;z-index:60;overflow:auto;padding:14px 12px 24px;transform:translateX(-105%);transition:transform .22s ease;box-shadow:12px 0 30px #0007}
+[dir="rtl"] .dw{transform:translateX(105%);box-shadow:-12px 0 30px #0007}
+body.dwopen .dw{transform:translateX(0)}
+#scrim{position:fixed;inset:0;background:#0009;opacity:0;pointer-events:none;transition:opacity .2s;z-index:55}
+body.dwopen #scrim{opacity:1;pointer-events:auto}
+.dwh{font-weight:700;color:#8fb3ff;margin:6px 6px 12px;font-size:14px}
+.dwi{display:block;width:100%;text-align:start;background:transparent;border:0;color:#cfe0ff;padding:12px 12px;border-radius:12px;font:inherit;font-size:15px;margin-bottom:2px}
+.dwi.on{background:#1b2a5e;color:#fff;font-weight:700}
+.dwi:hover{background:#16224a}
+</style>
 </head>
 <body>
-<header id="hdr"><div><div class="brand">إنجليزي</div><div class="sub">خطة وجمل إنجليزي جاهزة</div></div><div id="hdrDate" class="pill"></div></header>
+<header id="hdr"><button id="hdrMenu" class="hbtn" aria-label="الأقسام"></button><div class="hb"><div class="brand">إنجليزي</div><div class="sub">خطة وجمل إنجليزي جاهزة</div></div><div id="hdrDate" class="pill"></div></header>
 <main id="app"></main>
 <nav id="tabs"></nav>
 <script src="conv/index.js?v=39"></script>
@@ -19,6 +36,8 @@
 <script src="clips/index.js?v=39"></script>
 <script src="cefr.js?v=3"></script>
 <script src="path3.js?v=1"></script>
-<script src="app.js?v=95"></script>
+<script src="app.js?v=96"></script>
+<script src="nav2.js?v=1"></script>
+<div id="scrim"></div><aside id="drawer" class="dw"></aside>
 </body>
 </html>
