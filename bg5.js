@@ -2,10 +2,11 @@
 (function () {
   var IMG = window.HBGI || 'home-bg.png';
   var css = [
-    'body.hbg::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:#0F1512 url("' + IMG + '") center center/cover no-repeat}',
-    'body.hbg{background:#0F1512!important}',
-    'body.hbg header{background:#0f1512d9!important}',
-    'body.hbg main{background:transparent!important}',
+    'html.hbg{background:#0F1512!important}',
+    'html.hbg::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:#0F1512 url("' + IMG + '") center center/cover no-repeat}',
+    'html.hbg body{background:transparent!important}',
+    'html.hbg header{background:#0f1512d9!important}',
+    'html.hbg main{background:transparent!important}',
     '#drawer.dw{background:#0b1225 url("' + IMG + '") center center/cover no-repeat!important}'
   ].join('\n');
   function inject() {
@@ -26,7 +27,11 @@
     } catch (e) { return false; }
   }
   function sync() {
-    try { document.body.classList.toggle('hbg', !!want()); } catch (e) {}
+    try {
+      var on = !!want();
+      document.body.classList.toggle('hbg', on);
+      document.documentElement.classList.toggle('hbg', on);
+    } catch (e) {}
   }
   inject();
   var _r = window.render;
