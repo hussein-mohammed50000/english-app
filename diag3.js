@@ -123,6 +123,40 @@
     return '';
   };
 
+
+  // ===== restart diagnostic =====
+  var confirmOn = false;
+  function restartBlock() {
+    if (confirmOn) {
+      return '<div class="dfb">ده هيمسح نتيجتك القديمة وخريطة المهارات، تكمّل؟</div>' +
+        '<div class="chips"><button class="btn" data-dqresetgo="1">أيوة، ابدأ من جديد</button>' +
+        '<button class="btn sec" data-dqresetcancel="1">لأ، سيبها</button></div>';
+    }
+    return '<div class="mut">النتيجة دي مبنية على التشخيص اللي فات. لو مش مظبوطة، اعمله من الأول.</div>' +
+      '<div class="chips"><button class="btn sec" data-dqreset="1">أعد التشخيص من الأول</button></div>';
+  }
+
+  var _map = window.pMapCard;
+  if (typeof _map === 'function') {
+    window.pMapCard = function () {
+      var out = _map.apply(this, arguments);
+      return out + '<div class="card">' + restartBlock() + '</div>';
+    };
+  }
+
+  document.addEventListener('click', function (e) {
+    if (e.target.closest('[data-dqreset]')) { confirmOn = true; render(); return; }
+    if (e.target.closest('[data-dqresetcancel]')) { confirmOn = false; render(); return; }
+    if (e.target.closest('[data-dqresetgo]')) {
+      confirmOn = false;
+      var P = pState();
+      P.dg = { ans: {}, st: 'intro', words: 0, sp: false };
+      try { delete P.map; } catch (x) {}
+      try { delete P.start; } catch (x) {}
+      save(); render(); window.scrollTo(0, 0);
+      return;
+    }
+  });
   document.addEventListener('click', function (e) {
     var b = e.target.closest('[data-pdq]');
     if (!b) return;
