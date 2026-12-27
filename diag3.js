@@ -48,7 +48,8 @@
       '.dfb{margin-top:8px;font-size:13px;line-height:1.7;padding:8px 10px;border-radius:10px;background:#131b17;border:1px solid #26332b}',
       '.dfb.ok{color:#b9d6b0}',
       '.dfb.no{color:#e2b7ab}',
-      '.dprog{font-size:13px;color:#a9b8a4;margin:0 0 8px}'
+      '.dprog{font-size:13px;color:#a9b8a4;margin:0 0 8px}',
+      '.dqfull{width:100%!important;display:block}'
     ].join('\n');
     (document.head || document.documentElement).appendChild(s);
   }
@@ -129,8 +130,8 @@
   function restartBlock() {
     if (confirmOn) {
       return '<div class="dfb">ده هيمسح نتيجتك القديمة وخريطة المهارات، تكمّل؟</div>' +
-        '<div class="chips"><button class="btn" data-dqresetgo="1">أيوة، ابدأ من جديد</button>' +
-        '<button class="btn sec" data-dqresetcancel="1">لأ، سيبها</button></div>';
+        '<div class="dopts" style="margin-top:8px"><button class="btn dqfull" data-dqresetgo="1">أيوة، ابدأ من جديد</button>' +
+        '<button class="btn sec dqfull" data-dqresetcancel="1">لأ، سيبها</button></div>';
     }
     return '<div class="mut">النتيجة دي مبنية على التشخيص اللي فات. لو مش مظبوطة، اعمله من الأول.</div>' +
       '<div class="chips"><button class="btn sec" data-dqreset="1">أعد التشخيص من الأول</button></div>';
