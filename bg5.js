@@ -1,6 +1,6 @@
 /* home background layer + build gate (bg v4) */
 (function () {
-  var BUILD = '2026-12-27-1';
+  var BUILD = '2026-12-27-2';
   var IMG = window.HBGI || 'home-bg.png';
   var css = [
     'html.hbg{background:#0F1512!important}',
